@@ -229,17 +229,17 @@ window.addEventListener("DOMContentLoaded", function(){
 
     var fee = fcfa(d.payment_amount || state.settings.frais_montant || 15000);
     var payBox = "";
-    if (d.payment_status === "en_attente") payBox = '<div class="p-pay"><div class="p-pay-h">'+svg("gift",20)+'<div><small>Frais de traitement du dossier</small><b>'+fee+'</b></div></div>' +
-        '<p>Vos documents sont validés. Réglez les frais de traitement pour lancer votre candidature. Les consignes vous ont aussi été envoyées par e-mail.</p>' +
+    if (d.payment_status === "en_attente") payBox = '<div class="p-pay"><div class="p-pay-h">'+svg("gift",20)+'<div><small>Frais de dossier</small><b>'+fee+'</b></div></div>' +
+        '<p>Votre dossier est bien reçu. Réglez les frais de dossier pour lancer son étude. Les consignes vous ont aussi été envoyées par e-mail.</p>' +
         (state.settings.paiement_instructions ? '<div class="p-instr">'+esc(state.settings.paiement_instructions)+'</div>' : '') +
         '<p class="p-ref">Référence à indiquer : <b>'+esc(d.numero)+'</b></p>' +
         '<form id="fPay" class="p-form"><label>Après le paiement, indiquez la référence de la transaction<input name="ref" required minlength="3" placeholder="Ex. : référence du SMS de confirmation"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div id="payMsg"></div></div>';
     else if (d.payment_status === "declare") payBox = '<div class="p-pay ok-soft">'+svg("clock",20)+'<div><b>Paiement déclaré</b><p>Référence : '+esc(d.payment_ref)+'. Nous vérifions la réception et confirmons sous peu.</p></div></div>';
-    else if (d.payment_status === "confirme") payBox = '<div class="p-pay done">'+svg("check",20)+'<div><b>Frais de traitement réglés</b><p>Merci ! Le traitement de votre dossier se poursuit.</p></div></div>';
+    else if (d.payment_status === "confirme") payBox = '<div class="p-pay done">'+svg("check",20)+'<div><b>Frais de dossier réglés</b><p>Merci ! Notre équipe étudie votre dossier.</p></div></div>';
 
     var submitBox = d.submitted_at
       ? '<div class="p-submitted">'+svg("check",18)+'<span>Dossier soumis le <b>'+fdate(d.submitted_at)+'</b>. Vous pouvez encore ajouter ou remplacer des documents si l\'agence vous le demande.</span></div>'
-      : '<div class="p-submit"><div><b>Quand vos documents sont prêts, soumettez votre dossier.</b><p>Après vérification de vos documents, des frais de traitement de <b>'+fee+'</b> vous seront demandés. Les consignes de paiement vous seront envoyées par e-mail.</p></div>' +
+      : '<div class="p-submit"><div><b>Quand vos documents sont prêts, soumettez votre dossier.</b><p>Après la soumission, les consignes de paiement des frais de dossier (<b>'+fee+'</b>) vous sont envoyées par e-mail. L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
         '<button class="btn btn-o" id="btnSubmit"'+(state.docs.length ? '' : ' disabled title="Déposez au moins un document"')+'>Soumettre mon dossier</button></div>';
 
     root.innerHTML = (notice||"") +
