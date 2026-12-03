@@ -5,7 +5,9 @@ window.addEventListener("DOMContentLoaded", function(){
   var CFG = window.EA_CONFIG || {};
   var EN = (document.documentElement.lang || "fr").indexOf("en") === 0, SUF = EN ? "-en" : "";
   var WA = CFG.whatsapp || "22668535394";
-  var DOCS = CFG.documentsDemandes || ["Autre document"];
+  var REQ = CFG.documentsObligatoires || CFG.documentsDemandes || [];
+  var OPT = CFG.documentsFacultatifs || ["Autre document"];
+  var DOCS = REQ.concat(OPT);
   var sb = window.EA_SB || supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
   var REDIRECT = location.href.split("#")[0].split("?")[0];
   var MAX = 10 * 1024 * 1024;
@@ -210,7 +212,8 @@ window.addEventListener("DOMContentLoaded", function(){
       var stat = !list.length ? ["none","À déposer"] :
         list.some(function(x){ return x.status==="a_refaire"; }) ? ["redo","À refaire"] :
         list.every(function(x){ return x.status==="valide"; }) ? ["ok","Validé"] : ["wait","En vérification"];
-      if (stat[0] === "ok") nOk++;
+      var req = REQ.indexOf(t) > -1;
+      if (stat[0] === "ok" && req) nOk++;
       var files = list.map(function(x){
         return '<div class="p-file"><span class="fi">'+svg("doc",16)+'</span><div class="fn"><span>'+esc(x.file_name)+'</span><small>'+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at)+'</small>' +
           (x.status==="a_refaire" && x.commentaire ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
@@ -218,7 +221,7 @@ window.addEventListener("DOMContentLoaded", function(){
           '<button class="p-ic" data-view="'+esc(x.file_path)+'" title="Voir">'+svg("arrow",16)+'</button>' +
           (x.status!=="valide" ? '<button class="p-ic del" data-del="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Supprimer">'+svg("x",16)+'</button>' : '') + '</div>';
       }).join("");
-      return '<div class="p-doc"><div class="p-doc-h"><div><b>'+esc(t)+'</b><span class="p-badge '+stat[0]+'">'+stat[1]+'</span></div>' +
+      return '<div class="p-doc"><div class="p-doc-h"><div><b>'+esc(t)+'</b><span class="p-badge '+stat[0]+'">'+stat[1]+'</span><span class="p-req'+(req?' on':'')+'">'+(req?'Obligatoire':'Facultatif')+'</span></div>' +
         '<label class="btn btn-line p-up">'+svg("plus",16)+(list.length?'Ajouter':'Déposer')+'<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" data-type="'+esc(t)+'" hidden></label></div>' + files + '</div>';
     }).join("");
 
@@ -237,10 +240,12 @@ window.addEventListener("DOMContentLoaded", function(){
     else if (d.payment_status === "declare") payBox = '<div class="p-pay ok-soft">'+svg("clock",20)+'<div><b>Paiement déclaré</b><p>Référence : '+esc(d.payment_ref)+'. Nous vérifions la réception et confirmons sous peu.</p></div></div>';
     else if (d.payment_status === "confirme") payBox = '<div class="p-pay done">'+svg("check",20)+'<div><b>Frais de dossier réglés</b><p>Merci ! Notre équipe étudie votre dossier.</p></div></div>';
 
+    var missing = REQ.filter(function(t){ return !(byType[t] && byType[t].length); });
     var submitBox = d.submitted_at
       ? '<div class="p-submitted">'+svg("check",18)+'<span>Dossier soumis le <b>'+fdate(d.submitted_at)+'</b>. Vous pouvez encore ajouter ou remplacer des documents si l\'agence vous le demande.</span></div>'
       : '<div class="p-submit"><div><b>Quand vos documents sont prêts, soumettez votre dossier.</b><p>Après la soumission, les consignes de paiement des frais de dossier (<b>'+fee+'</b>) vous sont envoyées par e-mail. L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
-        '<button class="btn btn-o" id="btnSubmit"'+(state.docs.length ? '' : ' disabled title="Déposez au moins un document"')+'>Soumettre mon dossier</button></div>';
+        (missing.length ? '<p class="p-missing">'+svg("info",16)+'<span>Documents obligatoires manquants : <b>'+missing.map(esc).join(", ")+'</b></span></p>' : '') +
+        '<button class="btn btn-o" id="btnSubmit"'+(missing.length ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
 
     root.innerHTML = (notice||"") +
       '<div class="p-top"><div><span class="eyebrow">Mon espace</span><h1>Bonjour '+esc(first)+' 👋</h1><p class="p-muted">Dossier <b>'+esc(d.numero)+'</b>'+(d.destination?' · Destination : <b>'+esc(d.destination)+'</b>':'')+(d.programme?' · '+esc(d.programme):'')+'</p></div>' +
@@ -254,7 +259,7 @@ window.addEventListener("DOMContentLoaded", function(){
           '<ol class="p-steps">'+stepper+'</ol>' +
           '<p class="p-muted" style="font-size:.85rem;margin-top:14px">Dernière mise à jour : '+fdate(d.updated_at)+'. Vous recevez un e-mail à chaque nouvelle étape.</p>' +
         '</section>' +
-        '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Mes documents</span><h2>Documents de candidature</h2></div><span class="p-count">'+nOk+'/'+types.length+' validés</span></div>' +
+        '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Mes documents</span><h2>Documents de candidature</h2></div><span class="p-count">'+nOk+'/'+REQ.length+' obligatoires validés</span></div>' +
           '<p class="p-muted" style="margin-bottom:16px">Formats acceptés : PDF, JPG ou PNG, 10 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p>' +
           '<div id="upMsg"></div>'+submitBox+'<div class="p-docs">'+docRows+'</div></section>' +
         '<section class="p-card"><span class="eyebrow">Historique</span><h2 style="margin-bottom:14px">Suivi des mises à jour</h2><ul class="p-hist">'+hist+'</ul></section>' +
@@ -266,11 +271,11 @@ window.addEventListener("DOMContentLoaded", function(){
     root.querySelectorAll("[data-del]").forEach(function(b){ b.addEventListener("click", function(){ del(b); }); });
     var bs = document.getElementById("btnSubmit");
     if (bs) bs.addEventListener("click", function(){
-      if (!confirm("Soumettre votre dossier à Educ'Assure ? Notre équipe va vérifier vos documents.")) return;
+      if (!confirm("Soumettre votre dossier à Educ'Assure ? Vous recevrez ensuite par e-mail les consignes de paiement des frais de dossier.")) return;
       busy(bs, true, "Envoi…");
       sb.rpc("submit_dossier").then(function(r){
         if (r.error) { busy(bs,false); document.getElementById("upMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
-        refresh(alertBox("ok", "Votre dossier a bien été soumis. Vous allez recevoir un e-mail de confirmation, puis nous vérifions vos documents."));
+        refresh(alertBox("ok", "Votre dossier a bien été soumis. Les consignes de paiement des frais de dossier vous sont envoyées par e-mail : l'étude de votre dossier commence dès réception du paiement."));
       });
     });
     var fp = document.getElementById("fPay");

@@ -50,15 +50,21 @@ window.EA_CONFIG = {
   },
 
   /* ---------- 5. ESPACE ÉTUDIANT ----------
-     Liste des documents demandés aux candidats (ajouter / retirer des lignes). */
-  documentsDemandes: [
+     Documents demandés aux candidats (ajouter / retirer des lignes).
+     Les documents obligatoires doivent être déposés avant de pouvoir soumettre le dossier. */
+  documentsObligatoires: [
     "Passeport",
     "Acte de naissance",
     "Photo d'identité",
     "Diplômes et attestations",
-    "Relevés de notes",
+    "Relevés de notes"
+  ],
+  // Documents utiles mais pas obligatoires pour soumettre le dossier
+  documentsFacultatifs: [
     "CV",
     "Lettre de motivation",
+    "Lettres de recommandation",
+    "Score d'anglais (IELTS, TOEFL, Duolingo…)",
     "Autre document"
   ],
   // Connexion à la base (ne pas modifier)
