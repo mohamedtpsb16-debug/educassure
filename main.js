@@ -1,0 +1,196 @@
+(function(){
+  var CFG = window.EA_CONFIG || {};
+  var EN = (document.documentElement.lang || "fr").indexOf("en") === 0, SUF = EN ? "-en" : "";
+  function tr(t){ return (EN && window.EA_T) ? window.EA_T(t) : t; }
+  var NAMES_EN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana" };
+  function cname(d){ return EN ? (NAMES_EN[d[0]] || d[1]) : d[1]; }
+  var WA = CFG.whatsapp || "22668535394";
+  var SES = CFG.session || {};
+  var LANGS = CFG.langues || [];
+  var SOON = CFG.autresLanguesBientot !== false;
+  function esc(t){ return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
+  function svg(n,sz){ return '<svg width="'+sz+'" height="'+sz+'"><use href="#i-'+n+'"/></svg>'; }
+
+  // ---- Fin de l'inscription gratuite ----
+  var freeEnd = null;
+  if (SES.inscriptionGratuiteJusquau) {
+    var pd = SES.inscriptionGratuiteJusquau.split("-");
+    freeEnd = new Date(+pd[0], +pd[1]-1, +pd[2]+1, 0, 0, 0);
+    if (freeEnd <= new Date()) freeEnd = null;
+  }
+  var freeTxt = freeEnd ? "Frais d'inscription offerts " + (SES.inscriptionGratuiteTexte || "") : "";
+
+  // ---- Bandeau d'annonce ----
+  var AN = CFG.annonce;
+  var hidden = false; try { hidden = sessionStorage.getItem("annonceFermee") === "1"; } catch(e) {}
+  if (AN && AN.actif && AN.texte && !hidden) {
+    var bar = document.createElement("div");
+    bar.className = "annonce";
+    var anLien = AN.lien && EN ? AN.lien.replace(/^([\w-]+)\.html/, "$1-en.html") : AN.lien;
+    bar.innerHTML = '<div class="wrap"><span class="an-dot"></span><p>'+esc(tr(AN.texte))+(AN.lien ? ' <a href="'+esc(anLien)+'">'+esc(tr(AN.lienTexte || "En savoir plus"))+' →</a>' : '')+'</p><button aria-label="Fermer l\'annonce">'+svg("x",16)+'</button></div>';
+    document.body.insertBefore(bar, document.querySelector("header"));
+    bar.querySelector("button").addEventListener("click", function(){ bar.remove(); try { sessionStorage.setItem("annonceFermee","1"); } catch(e) {} });
+  }
+
+  // ---- Contenus pilotés par config.js ----
+  function fill(name, fn){ document.querySelectorAll('[data-cfg="'+name+'"]').forEach(fn); }
+  fill("session-nom", function(el){ el.textContent = tr(SES.nom || ""); });
+  var RS = CFG.reseaux || {};
+  fill("reseaux", function(el){
+    var h = "";
+    if (RS.facebook) h += '<a class="soc fb" href="'+esc(RS.facebook)+'" target="_blank" rel="noopener" aria-label="Facebook">'+svg("fb",20)+'<span>Facebook</span></a>';
+    if (RS.tiktok) h += '<a class="soc tt" href="'+esc(RS.tiktok)+'" target="_blank" rel="noopener" aria-label="TikTok">'+svg("tt",18)+'<span>TikTok</span></a>';
+    el.innerHTML = h; if (!h) el.style.display = "none";
+  });
+  fill("rythme", function(el){ el.textContent = EN ? tr(SES.rythme || "") + (SES.duree ? ", " + tr(SES.duree).toLowerCase() : "") : (SES.rythme || "") + (SES.duree ? ", " + SES.duree.toLowerCase().replace("session de ","pendant ") : ""); });
+  var soonTag = SOON ? '<span class="soon">+ d\'autres langues bientôt</span>' : '';
+  fill("langues-tags", function(el){ el.innerHTML = LANGS.map(function(l){ return "<span>"+esc(l.nom)+"</span>"; }).join("") + soonTag; });
+  fill("langues-pills", function(el){ el.innerHTML = LANGS.map(function(l){ return "<span>"+esc(tr(l.nom))+(EN ? " · from " : " · dès le ")+esc(tr(l.debut))+"</span>"; }).join("") + soonTag; });
+  fill("langues-chips", function(el){ el.insertAdjacentHTML("afterbegin", LANGS.map(function(l){ return "<span>"+esc(l.nom)+"</span>"; }).join("") + (SOON ? "<span>+ nouvelles langues au fil des sessions</span>" : "")); });
+  fill("langues-ticks", function(el){
+    el.innerHTML = LANGS.map(function(l){ return '<li>'+svg("check",18)+'<div><b>'+esc(tr(l.nom))+'</b><span>'+(EN ? "Next session starts: " : "Début de la prochaine session : ")+esc(tr(l.debut))+'.</span></div></li>'; }).join("")
+      + (SOON ? '<li>'+svg("check",18)+'<div><b>D\'autres langues bientôt</b><span>Dites-nous laquelle vous intéresse.</span></div></li>' : '');
+  });
+  fill("langues-faq", function(el){
+    if (EN) {
+      var le = LANGS.map(function(l){ return tr(l.nom) + " (starting " + tr(l.debut) + ")"; });
+      el.textContent = "The " + tr(SES.nom || "") + " session offers " + (le.length > 1 ? le.slice(0,-1).join(", ") + " and " + le[le.length-1] : (le[0] || "")) + ", with " + tr(SES.rythme || "") + ". " + (freeTxt ? tr(freeTxt) + ". " : "") + (SOON ? "More languages are added session after session: tell us which one interests you." : "");
+      return;
+    }
+    var list = LANGS.map(function(l){ return l.nom.toLowerCase() + " (début le " + l.debut + ")"; });
+    var t = list.length > 1 ? list.slice(0,-1).join(", ") + " et " + list[list.length-1] : (list[0] || "");
+    el.textContent = "La session de " + (SES.nom || "") + " propose : " + t + ", à raison de " + (SES.rythme || "") + ". " + (freeTxt ? freeTxt.charAt(0).toUpperCase()+freeTxt.slice(1)+". " : "") + (SOON ? "D'autres langues s'ajoutent au fil des sessions : dites-nous laquelle vous intéresse." : "");
+  });
+  fill("langues-cards", function(el){
+    var h = LANGS.map(function(l){
+      return '<article class="lang rv"><div class="lang-top"><h3>'+esc(l.nom)+'</h3><span class="native">'+esc(l.code||"")+'</span></div>'
+        + '<span class="date">'+svg("cal",16)+(EN ? "Starts: " : "Début : ")+esc(tr(l.debut))+'</span><ul class="facts">'
+        + '<li>'+svg("check",18)+esc(tr(SES.rythme||""))+'</li><li>'+svg("clock",18)+esc(tr(SES.duree||""))+'</li>'
+        + (freeTxt ? '<li>'+svg("gift",18)+esc(tr(freeTxt))+'</li>' : '')
+        + '</ul><a class="btn btn-o" data-tally="https://tally.so/r/RWMd2K" href="https://tally.so/r/RWMd2K">'+(EN ? "Register for " + esc(tr(l.nom)) : "Je m\'inscris en "+esc(l.nom.toLowerCase()))+'</a></article>';
+    }).join("");
+    if (SOON) h += '<article class="lang soon rv"><div class="lang-top"><h3>Bientôt, d\'autres langues</h3><svg width="28" height="28" style="color:var(--orange)"><use href="#i-plus"/></svg></div><p>Notre offre de langues s\'agrandit à chaque session. Dites-nous quelle langue vous aimeriez apprendre : vous serez prévenu dès son ouverture.</p><a class="btn btn-glass" data-wa="Bonjour Educ\'Assure, j\'aimerais apprendre une autre langue : " href="#">'+svg("wa",18)+'Proposer une langue</a></article>';
+    el.innerHTML = h;
+  });
+  function $(s){ return document.querySelector(s); }
+  function $$(s){ return document.querySelectorAll(s); }
+
+  // ---- Destinations par continent (France toujours en dernier) ----
+  var DEST = CFG.destinations || {};
+  Object.keys(DEST).forEach(function(k){
+    fill("count-"+k, function(el){ el.textContent = DEST[k].length; });
+    fill("list-"+k, function(el){ el.textContent = DEST[k].map(cname).join(", "); });
+  });
+  Object.keys(DEST).forEach(function(k){
+    var el = document.getElementById(k);
+    if (!el) return;
+    DEST[k].forEach(function(d){
+      var a = document.createElement("a");
+      var PG = { CN:"chine", JP:"japon", MY:"malaisie", SG:"singapour", IN:"inde", TR:"turquie", AE:"dubai", DE:"allemagne", ES:"espagne", CH:"suisse", BE:"belgique", HU:"hongrie", LU:"luxembourg", FR:"france", CA:"canada", MA:"maroc", GH:"ghana" };
+      a.className = "ctry" + (PG[d[0]] ? " has-page" : "");
+      if (PG[d[0]]) a.href = PG[d[0]] + SUF + ".html";
+      else { a.href = "#"; a.setAttribute("data-wa", EN ? "Hello Educ'Assure, I am interested in studying in " + cname(d) + "." : "Bonjour Educ'Assure, je suis intéressé(e) par des études " + d[2] + "."); }
+      a.innerHTML = '<span class="code">'+d[0]+'</span><strong>'+cname(d)+'</strong><small>'+(EN ? "Study in " + cname(d) : "Étudier "+d[2])+' <svg width="14" height="14"><use href="#i-arrow"/></svg></small>';
+      el.appendChild(a);
+    });
+  });
+  function openTab(name){
+    var t = document.querySelector('.tab[data-tab="'+name+'"]');
+    if (!t) return;
+    $$(".tab").forEach(function(x){ x.setAttribute("aria-selected","false"); });
+    $$(".panel").forEach(function(p){ p.classList.remove("on"); });
+    t.setAttribute("aria-selected","true");
+    document.getElementById(name).classList.add("on");
+  }
+  $$(".tab").forEach(function(t){ t.addEventListener("click", function(){ openTab(t.getAttribute("data-tab")); }); });
+  var h = (location.hash || "").replace("#","");
+  if (DEST[h]) { openTab(h); var d = document.getElementById("destinations"); if (d) setTimeout(function(){ d.scrollIntoView(); }, 50); }
+
+  // ---- Bandeau défilant ----
+  var track = $("#track");
+  if (track) {
+    var names = [], html = "";
+    ["asie","europe","amerique","afrique"].forEach(function(k){ (DEST[k]||[]).forEach(function(d){ if (d[0] !== "FR") names.push(cname(d)); }); });
+    if ((DEST.europe||[]).some(function(d){ return d[0]==="FR"; })) names.push("France");
+    for (var r=0;r<2;r++) names.forEach(function(n){ html += "<span>"+n+"</span>"; });
+    track.innerHTML = html;
+  }
+
+  // ---- Titre + carte d'embarquement animés ----
+  var rot = $("#rot");
+  if (rot) {
+    var ROT = EN ? [["in Japan","TYO","Tokyo, Japan"],["in Germany","BER","Berlin, Germany"],["in China","PEK","Beijing, China"],["in Malaysia","KUL","Kuala Lumpur, Malaysia"],["in Canada","YUL","Montreal, Canada"],["in Spain","MAD","Madrid, Spain"],["in Singapore","SIN","Singapore"],["in Türkiye","IST","Istanbul, Türkiye"]] : [["au Japon","TYO","Tokyo, Japon"],["en Allemagne","BER","Berlin, Allemagne"],["en Chine","PEK","Pékin, Chine"],["en Malaisie","KUL","Kuala Lumpur, Malaisie"],["au Canada","YUL","Montréal, Canada"],["en Espagne","MAD","Madrid, Espagne"],["à Singapour","SIN","Singapour"],["en Turquie","IST","Istanbul, Turquie"]];
+    var i = 0, pc = $("#passCode"), pcity = $("#passCity");
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce) setInterval(function(){
+      i = (i+1) % ROT.length;
+      rot.classList.add("out"); if (pc) pc.style.opacity = 0;
+      setTimeout(function(){
+        rot.textContent = ROT[i][0];
+        if (pc){ pc.textContent = ROT[i][1]; pcity.textContent = ROT[i][2]; pc.style.opacity = 1; }
+        rot.classList.remove("out");
+      }, 350);
+    }, 2800);
+  }
+
+  // ---- Code partenaire ?lycee=CODE (conservé d'une page à l'autre) ----
+  var code = null;
+  try {
+    code = new URLSearchParams(location.search).get("lycee");
+    if (code) sessionStorage.setItem("lycee", code); else code = sessionStorage.getItem("lycee");
+  } catch(e) {}
+  $$("[data-tally]").forEach(function(a){
+    var url = a.getAttribute("data-tally");
+    if (code) url += (url.indexOf("?")>-1?"&":"?") + "lycee=" + encodeURIComponent(code);
+    a.href = url; a.target = "_blank"; a.rel = "noopener";
+  });
+  $$("[data-wa]").forEach(function(a){
+    var msg = a.getAttribute("data-wa");
+    if (code) msg += " (code partenaire : " + code + ")";
+    a.href = "https://wa.me/" + WA + "?text=" + encodeURIComponent(msg);
+    a.target = "_blank"; a.rel = "noopener";
+  });
+
+  // ---- Menu mobile ----
+  var btn = $("#menuBtn"), drawer = $("#drawer");
+  function setMenu(open){
+    drawer.classList.toggle("open", open);
+    btn.setAttribute("aria-expanded", open);
+    btn.innerHTML = '<svg width="20" height="20"><use href="#i-'+(open?'x':'menu')+'"/></svg><span>'+(open?(EN?'Close':'Fermer'):'Menu')+'</span>';
+  }
+  if (btn) {
+    btn.addEventListener("click", function(){ setMenu(!drawer.classList.contains("open")); });
+    drawer.querySelectorAll("a").forEach(function(a){ a.addEventListener("click", function(){ setMenu(false); }); });
+  }
+
+  // ---- En-tête + bouton flottant ----
+  var header = $("header"), fab = $("#fab");
+  function onScroll(){ var y = window.scrollY; header.classList.toggle("scrolled", y > 10); if (fab) fab.classList.toggle("show", y > 400); }
+  window.addEventListener("scroll", onScroll, {passive:true}); onScroll();
+
+  // ---- Compte à rebours (inscription gratuite jusqu'au 31 décembre 2026) ----
+  var cds = $$(".countdown");
+  if (cds.length) {
+    var end = freeEnd;
+    cds.forEach(function(cd){ var l = cd.querySelector(".cd-free"); if (l) l.textContent = tr(SES.inscriptionGratuiteTexte || ""); });
+    var tick = function(){
+      var ms = end ? end - new Date() : 0;
+      cds.forEach(function(cd){
+        if (ms <= 0){ cd.style.display = "none"; return; }
+        var d = Math.floor(ms/864e5), hh = Math.floor(ms%864e5/36e5), m = Math.floor(ms%36e5/6e4);
+        cd.querySelector(".cdD").textContent = d;
+        cd.querySelector(".cdH").textContent = ("0"+hh).slice(-2);
+        cd.querySelector(".cdM").textContent = ("0"+m).slice(-2);
+      });
+    };
+    tick(); setInterval(tick, 30000);
+  }
+  var y = $("#year"); if (y) y.textContent = new Date().getFullYear();
+
+  // ---- Apparitions ----
+  var els = $$(".rv");
+  if ("IntersectionObserver" in window){
+    var io = new IntersectionObserver(function(es){ es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add("in"); io.unobserve(e.target); } }); }, {threshold:.08, rootMargin:"0px 0px -30px 0px"});
+    els.forEach(function(el){ io.observe(el); });
+  } else els.forEach(function(el){ el.classList.add("in"); });
+})();
