@@ -65,6 +65,7 @@ window.EA_CONFIG = {
     "Lettre de motivation",
     "Lettres de recommandation",
     "Score d'anglais (IELTS, TOEFL, Duolingo…)",
+    "Preuve de capacité financière (compte bloqué, relevé bancaire, attestation de prise en charge…)",
     "Autre document"
   ],
   // Connexion à la base (ne pas modifier)

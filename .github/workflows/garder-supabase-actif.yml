@@ -1,0 +1,18 @@
+# Visite technique quotidienne de la base Supabase pour éviter la mise en pause
+# automatique de l'offre gratuite (pause après 7 jours sans activité).
+name: Garder Supabase actif
+on:
+  schedule:
+    - cron: "17 6 * * *"   # tous les jours vers 6 h 17 (heure de Ouagadougou)
+  workflow_dispatch: {}     # bouton « Run workflow » pour lancer à la main
+jobs:
+  visite:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Interroger la base
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "https://yxppsjymplvexqukhhac.supabase.co/rest/v1/steps?select=id&limit=1" \
+            -H "apikey: sb_publishable_eNNNBBjJmIDlaIrzMaW3jw_fSu8W9lm")
+          echo "Réponse Supabase : $code"
+          test "$code" = "200"
