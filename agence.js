@@ -39,15 +39,21 @@ window.addEventListener("DOMContentLoaded", function(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
       sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
-      sb.from("documents").select("id,dossier_id,status")
+      sb.from("documents").select("id,dossier_id,status"),
+      sb.from("paiements").select("id,dossier_id,status").neq("status","annule"),
+      sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp").single()
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
-      S.steps = r[0].data; S.dossiers = r[1].data; S.docs = r[2].data;
+      S.steps = r[0].data; S.dossiers = r[1].data; S.docs = r[2].data; S.pays = r[3].data; S.fees = r[4].data || {};
     });
   }
   function stepPos(id){ var s = S.steps.filter(function(x){ return x.id === id; })[0]; return s ? s.position : ""; }
   function fcfa(n){ return String(n||0).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " FCFA"; }
-  var PAY = { non_demande:["none","Paiement non demandé"], en_attente:["wait","Paiement demandé"], declare:["redo","Paiement déclaré"], confirme:["ok","Payé"] };
+  var PAY = { en_attente:["wait","En attente"], declare:["redo","Déclaré"], confirme:["ok","Payé"], annule:["none","Annulé"] };
+  function payState(did){ var l = S.pays.filter(function(x){ return x.dossier_id === did; });
+    if (l.some(function(x){ return x.status === "declare"; })) return ["redo","Paiement déclaré"];
+    if (l.some(function(x){ return x.status === "en_attente"; })) return ["wait","Paiement en attente"];
+    return null; }
   function stepLabel(id){ var s = S.steps.filter(function(x){ return x.id === id; })[0]; return s ? s.label : ""; }
   function todoCount(did){ return S.docs.filter(function(d){ return d.dossier_id === did && d.status === "recu"; }).length; }
 
@@ -66,7 +72,7 @@ window.addEventListener("DOMContentLoaded", function(){
     if (S.tab === "reglages") return settingsView();
     var body = document.getElementById("aBody");
     var totalTodo = S.docs.filter(function(d){ return d.status === "recu"; }).length;
-    var totalPay = S.dossiers.filter(function(d){ return d.payment_status === "declare"; }).length;
+    var totalPay = S.pays.filter(function(x){ return x.status === "declare"; }).length;
     var counts = S.steps.map(function(s){ return '<button class="a-stat'+(String(S.filter.step)===String(s.id)?' on':'')+'" data-step="'+s.id+'"><b>'+S.dossiers.filter(function(d){ return d.step_id === s.id; }).length+'</b><span>'+esc(s.label)+'</span></button>'; }).join("");
     body.innerHTML =
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
@@ -86,7 +92,7 @@ window.addEventListener("DOMContentLoaded", function(){
     var rows = S.dossiers.filter(function(d){
       if (S.filter.step !== "" && String(d.step_id) !== String(S.filter.step)) return false;
       if (S.filter.todo && !todoCount(d.id)) return false;
-      if (S.filter.pay && d.payment_status !== "declare") return false;
+      if (S.filter.pay && !S.pays.some(function(x){ return x.dossier_id === d.id && x.status === "declare"; })) return false;
       if (!q) return true;
       var p = d.profiles;
       return [d.numero, p.full_name, p.phone, p.email, d.destination, p.partner_code].join(" ").toLowerCase().indexOf(q) > -1;
@@ -98,7 +104,8 @@ window.addEventListener("DOMContentLoaded", function(){
       return '<button class="a-row" data-id="'+d.id+'"><div class="a-who"><b>'+esc(p.full_name || "(sans nom)")+'</b><small>'+esc(d.numero)+' · '+esc(p.phone)+(p.partner_code?' · Partenaire '+esc(p.partner_code):'')+'</small></div>' +
         '<span class="a-dest">'+esc(d.destination || "—")+'</span><span class="a-step">'+stepPos(d.step_id)+'. '+esc(stepLabel(d.step_id))+'</span>' +
         '<span class="a-badges">' + (d.submitted_at ? '<span class="p-badge ok">Soumis</span>' : '<span class="p-badge none">Non soumis</span>') +
-        (d.payment_status !== "non_demande" ? '<span class="p-badge '+PAY[d.payment_status][0]+'">'+PAY[d.payment_status][1]+'</span>' : '') +
+        (d.type_projet === "bourse" ? '<span class="p-badge none">Bourse</span>' : '') +
+        (payState(d.id) ? '<span class="p-badge '+payState(d.id)[0]+'">'+payState(d.id)[1]+'</span>' : '') +
         (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
     }).join("");
     el.querySelectorAll(".a-row").forEach(function(b){ b.onclick = function(){ detail(b.dataset.id); }; });
@@ -112,10 +119,14 @@ window.addEventListener("DOMContentLoaded", function(){
     Promise.all([
       sb.from("documents").select("*").eq("dossier_id", id).order("uploaded_at",{ascending:false}),
       sb.from("dossier_events").select("*").eq("dossier_id", id).order("created_at",{ascending:false}),
-      sb.from("notes_internes").select("*").eq("dossier_id", id).order("created_at",{ascending:false})
+      sb.from("notes_internes").select("*").eq("dossier_id", id).order("created_at",{ascending:false}),
+      sb.from("paiements").select("*").eq("dossier_id", id).order("created_at")
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
-      var docs = r[0].data, evs = r[1].data, notes = r[2].data;
+      var docs = r[0].data, evs = r[1].data, notes = r[2].data, pays = r[3].data;
+      var bourse = d.type_projet === "bourse";
+      var presets = bourse ? [["Frais d'accompagnement (3 programmes)", S.fees.frais_bourse_accomp || 200000]] :
+        [["Frais de procédure – 1re tranche",""],["Frais de procédure – 2e tranche",""],["Frais de procédure – 3e tranche",""],["Frais de procédure – solde",""]];
       var wa = waNum(p.phone);
       body.innerHTML = (notice||"") +
         '<button class="p-link" id="back" style="margin-bottom:14px">← Retour à la liste</button>' +
@@ -124,17 +135,21 @@ window.addEventListener("DOMContentLoaded", function(){
             '<ul class="a-info"><li><small>Téléphone</small>'+esc(p.phone)+(wa?' <a class="p-link" target="_blank" rel="noopener" href="https://wa.me/'+wa+'">WhatsApp →</a>':'')+'</li><li><small>E-mail</small>'+esc(p.email)+'</li>' +
             '<li><small>Inscrit le</small>'+fdate(p.created_at)+'</li><li><small>Code partenaire</small>'+esc(p.partner_code || "—")+'</li>' +
             '<li><small>Soumission</small>'+(d.submitted_at ? 'Soumis le '+fdate(d.submitted_at, true) : 'Pas encore soumis')+'</li></ul>' +
-            '<div class="a-pay"><div class="a-pay-h"><b>Frais de procédure</b><span class="p-badge '+PAY[d.payment_status][0]+'">'+PAY[d.payment_status][1]+'</span></div>' +
-              (d.payment_amount ? '<p class="p-muted">Montant : '+fcfa(d.payment_amount)+(d.payment_requested_at?' · demandé le '+fdate(d.payment_requested_at):'')+'</p>' : '') +
-              (d.payment_ref ? '<p>Référence déclarée : <b>'+esc(d.payment_ref)+'</b>'+(d.payment_declared_at?' ('+fdate(d.payment_declared_at,true)+')':'')+'</p>' : '') +
-              (d.payment_confirmed_at ? '<p class="p-muted">Confirmé le '+fdate(d.payment_confirmed_at,true)+'</p>' : '') +
-              '<div class="a-doc-act">' +
-              (d.payment_status === "non_demande" ? '<button class="btn btn-o sm" id="reqPay">Envoyer la demande de paiement</button>' : '') +
-              (d.payment_status === "en_attente" ? '<button class="btn btn-line sm" id="reqPay">Renvoyer les consignes</button>' : '') +
-              (d.payment_status === "en_attente" || d.payment_status === "declare" ? '<button class="btn btn-t sm" id="okPay">Confirmer le paiement reçu</button>' : '') +
-              '</div></div>' +
+            '<div class="a-pay"><div class="a-pay-h"><b>Paiements</b><span class="p-badge none">'+(bourse?'Bourse gouvernementale':'Études')+'</span></div>' +
+              (pays.length ? pays.map(function(x){
+                return '<div class="a-payline"><div><b>'+esc(x.libelle)+'</b> · '+fcfa(x.montant)+'<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at):'')+'</small></div>' +
+                  '<span class="p-badge '+PAY[x.status][0]+'">'+PAY[x.status][1]+'</span>' +
+                  ((x.status === "en_attente" || x.status === "declare") ? '<div class="a-doc-act"><button class="btn btn-t sm" data-payok="'+x.id+'">Confirmer reçu</button>' +
+                    (x.status === "en_attente" ? '<button class="btn btn-line sm" data-payre="'+x.id+'">Renvoyer les consignes</button>' : '') +
+                    '<button class="btn btn-line sm" data-paycx="'+x.id+'">Annuler</button></div>' : '') + '</div>';
+              }).join("") : '<p class="p-muted">Aucun paiement pour l\'instant. La première demande part automatiquement à la soumission du dossier.</p>') +
+              '<form id="fPayReq" class="a-payreq"><input name="lib" list="payPresets" placeholder="Objet du paiement" required>' +
+                '<datalist id="payPresets">'+presets.map(function(x){ return '<option value="'+esc(x[0])+'">'; }).join("")+'</datalist>' +
+                '<input name="mt" type="number" min="500" step="500" placeholder="Montant (FCFA)" required><button class="btn btn-o sm" type="submit">Demander ce paiement</button></form>' +
+            '</div>' +
             '<form id="fD" class="p-form" style="margin-top:20px">' +
               '<label>Étape du dossier<select name="step">'+S.steps.map(function(s){ return '<option value="'+s.id+'"'+(s.id===d.step_id?' selected':'')+'>'+s.position+'. '+esc(s.label)+'</option>'; }).join("")+'</select></label>' +
+              '<label>Type de projet<select name="type"><option value="etudes"'+(bourse?'':' selected')+'>Études à l\'étranger</option><option value="bourse"'+(bourse?' selected':'')+'>Bourse gouvernementale</option></select></label>' +
               '<div class="a-2"><label>Destination<input name="destination" value="'+esc(d.destination)+'"></label><label>Programme / établissement<input name="programme" value="'+esc(d.programme)+'"></label></div>' +
               '<label>Message à l\'étudiant <small>facultatif : visible dans son espace et envoyé par e-mail</small><textarea name="message" rows="3" placeholder="Ex. : Votre candidature a été envoyée à l\'université. Réponse attendue sous 3 semaines."></textarea></label>' +
               '<button class="btn btn-t" type="submit">Enregistrer la mise à jour</button></form>' +
@@ -156,7 +171,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var f = document.getElementById("fD");
       f.addEventListener("submit", function(e){
         e.preventDefault();
-        var upd = { step_id: +f.step.value, destination: f.destination.value.trim(), programme: f.programme.value.trim(), message: f.message.value.trim() };
+        var upd = { step_id: +f.step.value, type_projet: f.type.value, destination: f.destination.value.trim(), programme: f.programme.value.trim(), message: f.message.value.trim() };
         sb.from("dossiers").update(upd).eq("id", id).then(function(r){
           if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
           Object.assign(d, upd);
@@ -173,22 +188,24 @@ window.addEventListener("DOMContentLoaded", function(){
         if (!confirm("Supprimer définitivement ce document du site ? (pensez à le télécharger avant si besoin)")) return;
         sb.from("documents").delete().eq("id", b.dataset.rm).then(function(){ return sb.storage.from("documents").remove([b.dataset.path]); }).then(function(){ loadAll().then(function(){ detail(id, alertBox("ok","Document supprimé.")); }); });
       }; });
-      var rq = document.getElementById("reqPay");
-      if (rq) rq.onclick = function(){
-        if (!confirm("Envoyer à l'étudiant la demande de paiement des frais de procédure, avec les consignes, par e-mail ?")) return;
-        sb.rpc("request_payment", { d_id: id }).then(function(r){
-          if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
-          loadAll().then(function(){ detail(id, alertBox("ok","Demande de paiement envoyée par e-mail. Le dossier passe à l'étape « Frais de procédure ».")); });
-        });
-      };
-      var okp = document.getElementById("okPay");
-      if (okp) okp.onclick = function(){
-        if (!confirm("Confirmer que les frais de procédure ont bien été reçus ? Le dossier passe à l'étape « Étude du dossier » et l'étudiant est prévenu par e-mail.")) return;
-        sb.rpc("confirm_payment", { d_id: id }).then(function(r){
-          if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
-          loadAll().then(function(){ detail(id, alertBox("ok","Paiement confirmé. Pensez à passer le dossier à l'étape suivante quand la candidature est envoyée.")); });
-        });
-      };
+      function payCall(fn, args, ok){ return sb.rpc(fn, args).then(function(r){
+        if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
+        loadAll().then(function(){ detail(id, alertBox("ok", ok)); }); }); }
+      body.querySelectorAll("[data-payok]").forEach(function(b){ b.onclick = function(){
+        if (!confirm("Confirmer que ce paiement a bien été reçu ? L'étudiant est prévenu par e-mail.")) return;
+        payCall("confirm_paiement", { p_id: b.dataset.payok }, "Paiement confirmé. L'étudiant a été prévenu par e-mail."); }; });
+      body.querySelectorAll("[data-payre]").forEach(function(b){ b.onclick = function(){
+        payCall("resend_paiement", { p_id: b.dataset.payre }, "Consignes renvoyées par e-mail."); }; });
+      body.querySelectorAll("[data-paycx]").forEach(function(b){ b.onclick = function(){
+        if (!confirm("Annuler cette demande de paiement ?")) return;
+        payCall("cancel_paiement", { p_id: b.dataset.paycx }, "Demande de paiement annulée."); }; });
+      var fpr = document.getElementById("fPayReq");
+      fpr.lib.addEventListener("change", function(){ presets.forEach(function(x){ if (x[0] === fpr.lib.value && x[1] && !fpr.mt.value) fpr.mt.value = x[1]; }); });
+      fpr.addEventListener("submit", function(e){
+        e.preventDefault();
+        if (!confirm("Envoyer à l'étudiant une demande de paiement « "+fpr.lib.value.trim()+" » de "+fcfa(+fpr.mt.value)+", avec les consignes, par e-mail ?")) return;
+        payCall("request_paiement", { d_id: id, lib: fpr.lib.value.trim(), mt: +fpr.mt.value }, "Demande de paiement envoyée par e-mail.");
+      });
       var fn = document.getElementById("fN");
       fn.addEventListener("submit", function(e){
         e.preventDefault();
@@ -204,7 +221,7 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Réglages + journal des e-mails ---------- */
-  var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré" };
+  var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte" };
   function settingsView(){
     var body = document.getElementById("aBody");
     body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement…</div>';
@@ -213,8 +230,10 @@ window.addEventListener("DOMContentLoaded", function(){
       var st = r[0].data, logs = r[1].data || [];
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
       body.innerHTML = '<div class="a-detail">' +
-        '<section class="p-card"><span class="eyebrow">Frais de procédure</span><h2 style="margin:6px 0 14px">Paiement et e-mails</h2><div id="sMsg"></div>' +
-        '<form id="fS" class="p-form"><label>Montant des frais de procédure (FCFA)<input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
+        '<section class="p-card"><span class="eyebrow">Paiements</span><h2 style="margin:6px 0 14px">Montants et e-mails</h2><div id="sMsg"></div>' +
+        '<form id="fS" class="p-form"><label>Frais de traitement du dossier – études (FCFA) <small>demandés automatiquement à la soumission</small><input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
+        '<div class="a-2"><label>Étude de dossier – bourses (FCFA) <small>demandés à la soumission</small><input type="number" name="fbe" min="0" step="500" value="'+(st.frais_bourse_etude||0)+'" required></label>' +
+        '<label>Accompagnement – bourses (FCFA) <small>proposé dans le dossier</small><input type="number" name="fba" min="0" step="500" value="'+(st.frais_bourse_accomp||0)+'" required></label></div>' +
         '<label>Consignes de paiement <small>envoyées par e-mail et affichées dans l\'espace de l\'étudiant</small><textarea name="instr" rows="6" placeholder="Ex. :\nOrange Money : 00 00 00 00 (nom du titulaire)\nMoov Money : 00 00 00 00\nOu en espèces à l\'agence (Kalgondé)">'+esc(st.paiement_instructions)+'</textarea></label>' +
         '<label>E-mail de l\'agence <small>reçoit les alertes « dossier soumis » et « paiement déclaré »</small><input type="email" name="email" value="'+esc(st.agence_email)+'" required></label>' +
         '<label>Adresse du site <small>pour les liens dans les e-mails, ex. https://educassure.bf</small><input type="url" name="site" value="'+esc(st.site_url)+'" placeholder="https://…"></label>' +
@@ -228,7 +247,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var f = document.getElementById("fS");
       f.addEventListener("submit", function(e){
         e.preventDefault();
-        sb.from("settings").update({ frais_montant: +f.frais.value, paiement_instructions: f.instr.value.trim(), agence_email: f.email.value.trim(), site_url: f.site.value.trim(), updated_at: new Date().toISOString() }).eq("id", 1).then(function(r){
+        sb.from("settings").update({ frais_montant: +f.frais.value, frais_bourse_etude: +f.fbe.value, frais_bourse_accomp: +f.fba.value, paiement_instructions: f.instr.value.trim(), agence_email: f.email.value.trim(), site_url: f.site.value.trim(), updated_at: new Date().toISOString() }).eq("id", 1).then(function(r){
           document.getElementById("sMsg").innerHTML = r.error ? alertBox("err", errFr(r.error)) : alertBox("ok", "Réglages enregistrés.");
         });
       });
