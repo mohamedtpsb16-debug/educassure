@@ -124,7 +124,7 @@ window.addEventListener("DOMContentLoaded", function(){
             '<ul class="a-info"><li><small>Téléphone</small>'+esc(p.phone)+(wa?' <a class="p-link" target="_blank" rel="noopener" href="https://wa.me/'+wa+'">WhatsApp →</a>':'')+'</li><li><small>E-mail</small>'+esc(p.email)+'</li>' +
             '<li><small>Inscrit le</small>'+fdate(p.created_at)+'</li><li><small>Code partenaire</small>'+esc(p.partner_code || "—")+'</li>' +
             '<li><small>Soumission</small>'+(d.submitted_at ? 'Soumis le '+fdate(d.submitted_at, true) : 'Pas encore soumis')+'</li></ul>' +
-            '<div class="a-pay"><div class="a-pay-h"><b>Frais de dossier</b><span class="p-badge '+PAY[d.payment_status][0]+'">'+PAY[d.payment_status][1]+'</span></div>' +
+            '<div class="a-pay"><div class="a-pay-h"><b>Frais de procédure</b><span class="p-badge '+PAY[d.payment_status][0]+'">'+PAY[d.payment_status][1]+'</span></div>' +
               (d.payment_amount ? '<p class="p-muted">Montant : '+fcfa(d.payment_amount)+(d.payment_requested_at?' · demandé le '+fdate(d.payment_requested_at):'')+'</p>' : '') +
               (d.payment_ref ? '<p>Référence déclarée : <b>'+esc(d.payment_ref)+'</b>'+(d.payment_declared_at?' ('+fdate(d.payment_declared_at,true)+')':'')+'</p>' : '') +
               (d.payment_confirmed_at ? '<p class="p-muted">Confirmé le '+fdate(d.payment_confirmed_at,true)+'</p>' : '') +
@@ -175,15 +175,15 @@ window.addEventListener("DOMContentLoaded", function(){
       }; });
       var rq = document.getElementById("reqPay");
       if (rq) rq.onclick = function(){
-        if (!confirm("Envoyer à l'étudiant la demande de paiement des frais de dossier, avec les consignes, par e-mail ?")) return;
+        if (!confirm("Envoyer à l'étudiant la demande de paiement des frais de procédure, avec les consignes, par e-mail ?")) return;
         sb.rpc("request_payment", { d_id: id }).then(function(r){
           if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
-          loadAll().then(function(){ detail(id, alertBox("ok","Demande de paiement envoyée par e-mail. Le dossier passe à l'étape « Frais de dossier ».")); });
+          loadAll().then(function(){ detail(id, alertBox("ok","Demande de paiement envoyée par e-mail. Le dossier passe à l'étape « Frais de procédure ».")); });
         });
       };
       var okp = document.getElementById("okPay");
       if (okp) okp.onclick = function(){
-        if (!confirm("Confirmer que les frais de dossier ont bien été reçus ? Le dossier passe à l'étape « Étude du dossier » et l'étudiant est prévenu par e-mail.")) return;
+        if (!confirm("Confirmer que les frais de procédure ont bien été reçus ? Le dossier passe à l'étape « Étude du dossier » et l'étudiant est prévenu par e-mail.")) return;
         sb.rpc("confirm_payment", { d_id: id }).then(function(r){
           if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
           loadAll().then(function(){ detail(id, alertBox("ok","Paiement confirmé. Pensez à passer le dossier à l'étape suivante quand la candidature est envoyée.")); });
@@ -213,8 +213,8 @@ window.addEventListener("DOMContentLoaded", function(){
       var st = r[0].data, logs = r[1].data || [];
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
       body.innerHTML = '<div class="a-detail">' +
-        '<section class="p-card"><span class="eyebrow">Frais de dossier</span><h2 style="margin:6px 0 14px">Paiement et e-mails</h2><div id="sMsg"></div>' +
-        '<form id="fS" class="p-form"><label>Montant des frais de dossier (FCFA)<input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
+        '<section class="p-card"><span class="eyebrow">Frais de procédure</span><h2 style="margin:6px 0 14px">Paiement et e-mails</h2><div id="sMsg"></div>' +
+        '<form id="fS" class="p-form"><label>Montant des frais de procédure (FCFA)<input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
         '<label>Consignes de paiement <small>envoyées par e-mail et affichées dans l\'espace de l\'étudiant</small><textarea name="instr" rows="6" placeholder="Ex. :\nOrange Money : 00 00 00 00 (nom du titulaire)\nMoov Money : 00 00 00 00\nOu en espèces à l\'agence (Kalgondé)">'+esc(st.paiement_instructions)+'</textarea></label>' +
         '<label>E-mail de l\'agence <small>reçoit les alertes « dossier soumis » et « paiement déclaré »</small><input type="email" name="email" value="'+esc(st.agence_email)+'" required></label>' +
         '<label>Adresse du site <small>pour les liens dans les e-mails, ex. https://educassure.bf</small><input type="url" name="site" value="'+esc(st.site_url)+'" placeholder="https://…"></label>' +

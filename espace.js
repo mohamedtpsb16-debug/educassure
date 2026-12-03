@@ -232,18 +232,18 @@ window.addEventListener("DOMContentLoaded", function(){
 
     var fee = fcfa(d.payment_amount || state.settings.frais_montant || 15000);
     var payBox = "";
-    if (d.payment_status === "en_attente") payBox = '<div class="p-pay"><div class="p-pay-h">'+svg("gift",20)+'<div><small>Frais de dossier</small><b>'+fee+'</b></div></div>' +
-        '<p>Votre dossier est bien reçu. Réglez les frais de dossier pour lancer son étude. Les consignes vous ont aussi été envoyées par e-mail.</p>' +
+    if (d.payment_status === "en_attente") payBox = '<div class="p-pay"><div class="p-pay-h">'+svg("gift",20)+'<div><small>Frais de procédure</small><b>'+fee+'</b></div></div>' +
+        '<p>Votre dossier est bien reçu. Réglez les frais de procédure pour lancer son étude. Les consignes vous ont aussi été envoyées par e-mail.</p>' +
         (state.settings.paiement_instructions ? '<div class="p-instr">'+esc(state.settings.paiement_instructions)+'</div>' : '') +
         '<p class="p-ref">Référence à indiquer : <b>'+esc(d.numero)+'</b></p>' +
         '<form id="fPay" class="p-form"><label>Après le paiement, indiquez la référence de la transaction<input name="ref" required minlength="3" placeholder="Ex. : référence du SMS de confirmation"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div id="payMsg"></div></div>';
     else if (d.payment_status === "declare") payBox = '<div class="p-pay ok-soft">'+svg("clock",20)+'<div><b>Paiement déclaré</b><p>Référence : '+esc(d.payment_ref)+'. Nous vérifions la réception et confirmons sous peu.</p></div></div>';
-    else if (d.payment_status === "confirme") payBox = '<div class="p-pay done">'+svg("check",20)+'<div><b>Frais de dossier réglés</b><p>Merci ! Notre équipe étudie votre dossier.</p></div></div>';
+    else if (d.payment_status === "confirme") payBox = '<div class="p-pay done">'+svg("check",20)+'<div><b>Frais de procédure réglés</b><p>Merci ! Notre équipe étudie votre dossier.</p></div></div>';
 
     var missing = REQ.filter(function(t){ return !(byType[t] && byType[t].length); });
     var submitBox = d.submitted_at
       ? '<div class="p-submitted">'+svg("check",18)+'<span>Dossier soumis le <b>'+fdate(d.submitted_at)+'</b>. Vous pouvez encore ajouter ou remplacer des documents si l\'agence vous le demande.</span></div>'
-      : '<div class="p-submit"><div><b>Quand vos documents sont prêts, soumettez votre dossier.</b><p>Après la soumission, les consignes de paiement des frais de dossier (<b>'+fee+'</b>) vous sont envoyées par e-mail. L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
+      : '<div class="p-submit"><div><b>Quand vos documents sont prêts, soumettez votre dossier.</b><p>Après la soumission, les consignes de paiement des frais de procédure (<b>'+fee+'</b>) vous sont envoyées par e-mail. L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
         (missing.length ? '<p class="p-missing">'+svg("info",16)+'<span>Documents obligatoires manquants : <b>'+missing.map(esc).join(", ")+'</b></span></p>' : '') +
         '<button class="btn btn-o" id="btnSubmit"'+(missing.length ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
 
@@ -271,11 +271,11 @@ window.addEventListener("DOMContentLoaded", function(){
     root.querySelectorAll("[data-del]").forEach(function(b){ b.addEventListener("click", function(){ del(b); }); });
     var bs = document.getElementById("btnSubmit");
     if (bs) bs.addEventListener("click", function(){
-      if (!confirm("Soumettre votre dossier à Educ'Assure ? Vous recevrez ensuite par e-mail les consignes de paiement des frais de dossier.")) return;
+      if (!confirm("Soumettre votre dossier à Educ'Assure ? Vous recevrez ensuite par e-mail les consignes de paiement des frais de procédure.")) return;
       busy(bs, true, "Envoi…");
       sb.rpc("submit_dossier").then(function(r){
         if (r.error) { busy(bs,false); document.getElementById("upMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
-        refresh(alertBox("ok", "Votre dossier a bien été soumis. Les consignes de paiement des frais de dossier vous sont envoyées par e-mail : l'étude de votre dossier commence dès réception du paiement."));
+        refresh(alertBox("ok", "Votre dossier a bien été soumis. Les consignes de paiement des frais de procédure vous sont envoyées par e-mail : l'étude de votre dossier commence dès réception du paiement."));
       });
     });
     var fp = document.getElementById("fPay");
