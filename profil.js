@@ -1,0 +1,75 @@
+/* Profil client Educ'Assure : champs demandés selon le type de projet (études, bourse, travail).
+   Utilisé par l'espace client (formulaire) et l'espace agence (lecture). */
+(function(){
+  var NIV = ["Aucun", "Débutant", "Intermédiaire", "Courant"];
+  var DIPL = ["BEPC", "Baccalauréat", "BTS / DUT / BTS d'État", "Licence", "Master", "Doctorat", "CAP / BEP", "Autre"];
+
+  var PERSO = { t: "Informations personnelles", f: [
+    { k: "date_naissance", l: "Date de naissance", type: "date", req: 1 },
+    { k: "sexe", l: "Sexe", type: "select", o: ["Femme", "Homme"], req: 1 },
+    { k: "nationalite", l: "Nationalité", req: 1, ph: "Ex. : burkinabè" },
+    { k: "ville", l: "Ville et pays de résidence", req: 1, ph: "Ex. : Ouagadougou, Burkina Faso" },
+    { k: "situation", l: "Situation actuelle", type: "select", o: ["Élève", "Étudiant(e)", "Salarié(e)", "Indépendant(e)", "Sans emploi"], req: 1 }
+  ]};
+  var PASS = { t: "Passeport", f: [
+    { k: "passeport", l: "Avez-vous un passeport ?", type: "select", o: ["Oui, valide", "Oui, mais expiré ou bientôt expiré", "Demande en cours", "Non"], req: 1 },
+    { k: "passeport_exp", l: "Date d'expiration du passeport", type: "date", h: "Si vous en avez un." }
+  ]};
+  var URG = { t: "Personne à contacter", f: [
+    { k: "contact_nom", l: "Nom et prénom", req: 1, ph: "Parent, tuteur ou proche" },
+    { k: "contact_lien", l: "Lien avec vous", type: "select", o: ["Père", "Mère", "Tuteur / tutrice", "Conjoint(e)", "Frère / sœur", "Autre"], req: 1 },
+    { k: "contact_tel", l: "Téléphone", type: "tel", req: 1, ph: "Ex. : +226 70 00 00 00" }
+  ]};
+  var ECOLE = { t: "Parcours scolaire", f: [
+    { k: "diplome", l: "Dernier diplôme obtenu", type: "select", o: DIPL, req: 1 },
+    { k: "serie", l: "Série ou filière", req: 1, ph: "Ex. : Bac D, Licence en gestion" },
+    { k: "annee_diplome", l: "Année d'obtention", type: "number", req: 1, ph: "Ex. : 2025" },
+    { k: "moyenne", l: "Moyenne ou mention", ph: "Ex. : 13,5/20 ou Assez bien" },
+    { k: "etablissement", l: "Établissement fréquenté", ph: "Lycée ou université" }
+  ]};
+  function projet(bourse){ return { t: bourse ? "Projet de bourse" : "Projet d'études", f: [
+    { k: "niveau_vise", l: "Niveau visé", type: "select", o: ["Licence (Bachelor)", "Master", "Doctorat", "Année de langue / préparatoire", "Formation professionnelle"], req: 1 },
+    { k: "domaine", l: "Domaine d'études souhaité", req: 1, ph: "Ex. : informatique, médecine, gestion" },
+    { k: "rentree", l: "Rentrée souhaitée", req: 1, ph: "Ex. : septembre 2027" },
+    { k: "anglais", l: "Niveau d'anglais", type: "select", o: NIV.concat(["Test passé (IELTS, TOEFL, Duolingo…)"]), req: 1 }
+  ].concat(bourse ? [
+    { k: "bourses", l: "Bourses qui vous intéressent", ph: "Ex. : Türkiye Burslari, CSC (Chine)…" },
+    { k: "sejour_avant", l: "Avez-vous déjà étudié à l'étranger ?", type: "select", o: ["Non", "Oui"] }
+  ] : [
+    { k: "budget", l: "Budget annuel envisagé (scolarité + vie)", type: "select", o: ["Moins de 2 millions FCFA", "2 à 4 millions FCFA", "4 à 7 millions FCFA", "Plus de 7 millions FCFA", "Je ne sais pas encore"], req: 1 },
+    { k: "financement", l: "Qui finance les études ?", type: "select", o: ["Mes parents", "Moi-même", "Un tuteur / un proche", "Une bourse", "Autre"], req: 1 }
+  ])}; }
+  var PRO = { t: "Parcours professionnel", f: [
+    { k: "diplome", l: "Diplôme le plus élevé", type: "select", o: DIPL, req: 1 },
+    { k: "serie", l: "Spécialité du diplôme", req: 1, ph: "Ex. : BTS génie civil, diplôme d'infirmier" },
+    { k: "secteur", l: "Secteur visé", type: "select", o: ["Santé", "BTP", "Hôtellerie et restauration", "Transport et logistique", "Technique et ingénierie", "Autre"], req: 1 },
+    { k: "metier", l: "Métier exercé ou visé", req: 1, ph: "Ex. : aide-soignant, maçon, chauffeur poids lourd" },
+    { k: "experience", l: "Expérience dans ce métier", type: "select", o: ["Aucune (jeune diplômé)", "Moins d'un an", "1 à 2 ans", "3 à 5 ans", "Plus de 5 ans"], req: 1 },
+    { k: "emploi_actuel", l: "Emploi actuel", ph: "Poste et employeur, si vous travaillez" },
+    { k: "permis", l: "Permis de conduire", type: "select", o: ["Non", "Oui, catégorie B", "Oui, poids lourd (C, D ou E)"] }
+  ]};
+  var LANG = { t: "Langues", f: [
+    { k: "francais", l: "Français", type: "select", o: NIV, req: 1 },
+    { k: "anglais", l: "Anglais", type: "select", o: NIV, req: 1 },
+    { k: "allemand", l: "Allemand", type: "select", o: NIV.concat(["Certificat (Goethe, TELC, ÖSD…)"]), h: "Important pour l'Allemagne." }
+  ]};
+  var DISPO = { t: "Disponibilité", f: [
+    { k: "dispo", l: "Quand pouvez-vous partir ?", type: "select", o: ["Dès que possible", "Dans 3 à 6 mois", "Dans 6 à 12 mois", "Plus tard"], req: 1 }
+  ]};
+  var FIN = { t: "Pour finir", f: [
+    { k: "source", l: "Comment avez-vous connu Educ'Assure ?", type: "select", o: ["Facebook", "TikTok", "Instagram", "WhatsApp", "Lycée ou établissement partenaire", "Bouche-à-oreille", "Passage devant l'agence", "Autre"] },
+    { k: "remarques", l: "Autre chose à nous dire ?", type: "textarea", ph: "Précisions sur votre projet, contraintes, questions…" }
+  ]};
+
+  function sections(type){
+    if (type === "travail") return [PERSO, PASS, PRO, LANG, DISPO, URG, FIN];
+    return [PERSO, PASS, ECOLE, projet(type === "bourse"), URG, FIN];
+  }
+  function completion(details, type){
+    details = details || {};
+    var req = [], miss = [];
+    sections(type).forEach(function(s){ s.f.forEach(function(x){ if (x.req) { req.push(x); if (!String(details[x.k] || "").trim()) miss.push(x.l); } }); });
+    return { pct: req.length ? Math.round((req.length - miss.length) / req.length * 100) : 100, missing: miss, done: !miss.length };
+  }
+  window.EA_PROFIL = { sections: sections, completion: completion };
+})();

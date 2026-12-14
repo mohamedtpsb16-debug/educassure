@@ -50,7 +50,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function render(){
     bar.style.width = (step / Q.length * 100) + "%";
     if (step >= Q.length) return results();
-    count.textContent = T("Question "+(step+1)+" sur "+Q.length, "Question "+(step+1)+" of "+Q.length);
+    count.textContent = "";
     var q = Q[step];
     body.innerHTML = '<h2 class="qz-q">'+esc(q.q)+'</h2>' + (q.hint ? '<p class="qz-hint">'+esc(q.hint)+'</p>' : '') + '<div class="qz-opts">' +
       q.o.map(function(o){ return '<button class="qz-opt'+(A[q.id]===o[0]?' sel':'')+'" data-v="'+o[0]+'"><span>'+esc(o[1])+'</span><svg width="18" height="18"><use href="#i-arrow"/></svg></button>'; }).join("") +

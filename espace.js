@@ -200,84 +200,217 @@ window.addEventListener("DOMContentLoaded", function(){
     });
   }
 
-  function dashboard(notice){
-    var p = state.profile, d = state.dossier, steps = state.steps;
-    var cur = steps.filter(function(s){ return s.id === d.step_id; })[0] || steps[0];
-    var curPos = cur.position;
-    var lastMsg = state.events.filter(function(e){ return e.message; })[0];
-    var first = (p.full_name || "").split(" ")[0] || "";
-    var waMsg = EN ? "Hello Educ'Assure, this is " + (p.full_name || "") + " (application " + d.numero + "). I have a question about my application: " : "Bonjour Educ'Assure, c'est " + (p.full_name || "") + " (dossier " + d.numero + "). J'ai une question sur mon dossier : ";
+  /* ---------- Nouvelle présentation : menu (ordinateur) + barre d'onglets (mobile) ---------- */
+  var VIEW = "home";
+  var PROF = window.EA_PROFIL;
+  var TYPE_LBL = { etudes: "Études à l'étranger", bourse: "Bourse gouvernementale", travail: "Contrat de travail" };
 
-    var stepper = steps.map(function(s){
-      var st = s.position < curPos ? "done" : (s.position === curPos ? "cur" : "todo");
-      return '<li class="'+st+'"><span class="sd">'+(st==="done"?svg("check",16):s.position)+'</span><div><b>'+esc(s.label)+'</b>'+(st==="cur"?'<small>'+esc(s.description)+'</small>':'')+'</div></li>';
-    }).join("");
-
+  function docState(){
     var byType = {}; state.docs.forEach(function(x){ (byType[x.doc_type] = byType[x.doc_type] || []).push(x); });
     var types = DOCS.slice(); Object.keys(byType).forEach(function(t){ if (types.indexOf(t) < 0) types.push(t); });
-    var nOk = 0;
-    var docRows = types.map(function(t, i){
+    var info = {}, nOk = 0, redo = [];
+    types.forEach(function(t){
       var list = byType[t] || [];
-      var stat = !list.length ? ["none","À déposer"] :
+      var st = !list.length ? ["none","À déposer"] :
         list.some(function(x){ return x.status==="a_refaire"; }) ? ["redo","À refaire"] :
         list.every(function(x){ return x.status==="valide"; }) ? ["ok","Validé"] : ["wait","En vérification"];
-      var req = REQ.indexOf(t) > -1;
-      if (stat[0] === "ok" && req) nOk++;
-      var files = list.map(function(x){
-        return '<div class="p-file"><span class="fi">'+svg("doc",16)+'</span><div class="fn"><span>'+esc(x.file_name)+'</span><small>'+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at)+'</small>' +
-          (x.status==="a_refaire" && x.commentaire ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
-          '<span class="p-badge '+({recu:"wait",valide:"ok",a_refaire:"redo"}[x.status])+'">'+({recu:"Reçu",valide:"Validé",a_refaire:"À refaire"}[x.status])+'</span>' +
-          '<button class="p-ic" data-view="'+esc(x.file_path)+'" title="Voir">'+svg("arrow",16)+'</button>' +
-          (x.status!=="valide" ? '<button class="p-ic del" data-del="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Supprimer">'+svg("x",16)+'</button>' : '') + '</div>';
-      }).join("");
-      return '<div class="p-doc"><div class="p-doc-h"><div><b>'+esc(t)+'</b><span class="p-badge '+stat[0]+'">'+stat[1]+'</span><span class="p-req'+(req?' on':'')+'">'+(req?'Obligatoire':'Facultatif')+'</span></div>' +
-        '<label class="btn btn-line p-up">'+svg("plus",16)+(list.length?'Ajouter':'Déposer')+'<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" data-type="'+esc(t)+'" hidden></label></div>' + files + '</div>';
-    }).join("");
+      info[t] = { list: list, st: st, req: REQ.indexOf(t) > -1 };
+      if (st[0] === "ok" && info[t].req) nOk++;
+      if (st[0] === "redo") redo.push(t);
+    });
+    var missing = REQ.filter(function(t){ return !info[t].list.length; });
+    return { types: types, info: info, nOk: nOk, redo: redo, missing: missing };
+  }
 
-    var hist = state.events.map(function(e){
-      var s = steps.filter(function(x){ return x.id === e.step_id; })[0];
-      return '<li><span class="hd"></span><div><small>'+fdate(e.created_at)+'</small><b>'+esc(s ? s.label : "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>';
-    }).join("");
+  function nextAction(ds, pc){
+    var d = state.dossier, pend = state.pays.filter(function(p){ return p.status === "en_attente"; })[0];
+    if (pend) return { tone: "o", k: "À faire maintenant", t: "Régler : " + pend.libelle, amt: fcfa(pend.montant), btn: "Voir comment payer", go: "pay", note: "Votre dossier avance dès que le paiement est confirmé." };
+    if (ds.redo.length) return { tone: "r", k: "À faire maintenant", t: ds.redo.length > 1 ? ds.redo.length + " documents sont à refaire" : "Un document est à refaire : " + ds.redo[0], btn: "Voir mes documents", go: "docs", note: "Le motif est indiqué sous le document concerné." };
+    if (!pc.done) return { tone: "o", k: "À faire maintenant", t: "Complétez votre profil (" + pc.pct + " %)", btn: "Compléter mon profil", go: "profil", note: "Ces informations nous servent à préparer votre dossier." };
+    if (!d.submitted_at && ds.missing.length) return { tone: "o", k: "À faire maintenant", t: "Déposez vos documents obligatoires (" + ds.missing.length + " manquant" + (ds.missing.length > 1 ? "s" : "") + ")", btn: "Déposer mes documents", go: "docs", note: "PDF, JPG ou PNG, 3 Mo maximum par fichier." };
+    if (!d.submitted_at) return { tone: "o", k: "À faire maintenant", t: "Votre dossier est prêt : soumettez-le", btn: "Soumettre mon dossier", go: "docs", note: "Vous recevrez ensuite les consignes de paiement par e-mail." };
+    if (state.pays.some(function(p){ return p.status === "declare"; })) return { tone: "t", k: "En cours", t: "Paiement déclaré : nous vérifions la réception", btn: "Voir mes paiements", go: "pay", note: "Vous recevez un e-mail dès la confirmation." };
+    return { tone: "t", k: "Tout est à jour", t: "Rien à faire pour l'instant : notre équipe avance sur votre dossier", btn: "", go: "", note: "Vous êtes prévenu(e) par e-mail à chaque nouvelle étape." };
+  }
 
+  function navItems(ds, pc){
+    var nPay = state.pays.filter(function(p){ return p.status === "en_attente"; }).length;
+    return [
+      ["home", "Accueil", "layers", 0],
+      ["docs", "Documents", "doc", ds.redo.length],
+      ["pay", "Paiements", "gift", nPay],
+      ["msg", "Messages", "mail", 0],
+      ["profil", "Mon profil", "user", pc.done ? 0 : "!"]
+    ];
+  }
+
+  function dashboard(notice){
+    var p = state.profile, d = state.dossier;
+    var ds = docState(), pc = PROF.completion(p.details, d.type_projet);
+    var first = (p.full_name || "").split(" ")[0] || "";
+    var waMsg = "Bonjour Educ'Assure, c'est " + (p.full_name || "") + " (dossier " + d.numero + "). J'ai une question sur mon dossier : ";
+    var items = navItems(ds, pc);
+    function badge(n){ return n ? '<i class="cs-dot">'+n+'</i>' : ''; }
+    var side = '<aside class="cs-side">' +
+      '<div class="cs-me"><span class="cs-av">'+esc(((p.full_name||"?").split(" ").map(function(w){ return w.charAt(0); }).join("")).slice(0,2).toUpperCase())+'</span><div><b>'+esc(p.full_name || "")+'</b><small>Dossier '+esc(d.numero)+'</small></div></div>' +
+      '<nav class="cs-nav" aria-label="Mon espace">' + items.map(function(it){ return '<button data-go="'+it[0]+'" class="'+(VIEW===it[0]?"on":"")+'">'+svg(it[2],19)+'<span>'+it[1]+'</span>'+badge(it[3])+'</button>'; }).join("") + '</nav>' +
+      '<div class="cs-side-b"><a class="cs-wa" target="_blank" rel="noopener" href="'+waLink(waMsg)+'">'+svg("wa",18)+'Une question ? WhatsApp</a><button class="p-link" data-out>Se déconnecter</button></div>' +
+    '</aside>';
+    var tabs = '<nav class="cs-tabs" aria-label="Mon espace">' + items.map(function(it){ return '<button data-go="'+it[0]+'" class="'+(VIEW===it[0]?"on":"")+'">'+svg(it[2],21)+'<span>'+(it[0]==="profil"?"Profil":it[1])+'</span>'+badge(it[3])+'</button>'; }).join("") + '</nav>';
+    var body = { home: vHome, docs: vDocs, pay: vPay, msg: vMsg, profil: vProfil }[VIEW] || vHome;
+    root.innerHTML = '<div class="cs">' + side + '<div class="cs-main"><div class="cs-chip-m">Dossier <b>'+esc(d.numero)+'</b></div>' + (notice||"") + body(ds, pc, first, waMsg) + '</div>' + tabs + '</div>';
+    bind();
+  }
+  function go(v){ VIEW = v; dashboard(); window.scrollTo(0, 0); }
+
+  function progress(){
+    var steps = state.steps, d = state.dossier;
+    var cur = steps.filter(function(s){ return s.id === d.step_id; })[0] || steps[0], pos = cur.position;
+    var next = steps.filter(function(s){ return s.position === pos + 1; })[0];
+    var segs = steps.map(function(s){ return '<i class="'+(s.position < pos ? "d" : s.position === pos ? "c" : "")+'"></i>'; }).join("");
+    var list = steps.map(function(s){
+      var st = s.position < pos ? "done" : (s.position === pos ? "cur" : "todo");
+      return '<li class="'+st+'"><span class="sd">'+(st==="done"?svg("check",14):s.position)+'</span><div><b>'+esc(s.label)+'</b>'+(st==="cur"?'<small>'+esc(s.description)+'</small>':'')+'</div></li>';
+    }).join("");
+    return '<section class="cs-card"><div class="cs-h"><h2>Avancement du dossier</h2><span>Étape <b>'+pos+'</b> sur '+steps.length+'</span></div>' +
+      '<div class="cs-segs">'+segs+'</div>' +
+      '<p class="cs-now"><b>'+esc(cur.label)+'</b>'+(next ? ' <span>· ensuite : '+esc(next.label)+'</span>' : '')+'</p>' +
+      '<details class="cs-more"><summary>Voir toutes les étapes</summary><ol class="p-steps">'+list+'</ol></details></section>';
+  }
+
+  function vHome(ds, pc, first){
+    var d = state.dossier, a = nextAction(ds, pc);
+    var nPay = state.pays.filter(function(p){ return p.status === "en_attente"; }).length;
+    var evs = state.events.filter(function(e){ return e.message; }).slice(0, 3);
+    return '<div class="cs-hello"><p>Bonjour,</p><h1>'+esc(first)+'</h1><div class="cs-pills"><span>'+esc(TYPE_LBL[d.type_projet] || "Études à l'étranger")+'</span>'+(d.destination ? '<span>'+esc(d.destination)+'</span>' : '')+(d.programme ? '<span>'+esc(d.programme)+'</span>' : '')+'</div></div>' +
+      '<div class="cs-cols"><div class="cs-col">' +
+        '<section class="cs-act '+a.tone+'"><p class="cs-k">'+a.k+'</p><h2>'+esc(a.t)+'</h2>'+(a.amt ? '<p class="cs-amt">'+a.amt+'</p>' : '')+(a.btn ? '<button class="btn btn-o" data-go="'+a.go+'">'+a.btn+'</button>' : '')+'<p class="cs-note">'+a.note+'</p></section>' +
+        progress() +
+      '</div><div class="cs-col">' +
+        '<div class="cs-quick">' +
+          '<button data-go="docs">'+svg("doc",20)+'<b>Documents</b><span>'+ds.nOk+'/'+REQ.length+' obligatoires validés</span></button>' +
+          '<button data-go="pay">'+svg("gift",20)+'<b>Paiements</b><span>'+(nPay ? nPay + ' en attente' : (state.pays.length ? 'À jour' : 'Aucun pour l\'instant'))+'</span></button>' +
+          '<button data-go="profil">'+svg("user",20)+'<b>Mon profil</b><span>'+(pc.done ? 'Complet' : 'Complété à '+pc.pct+' %')+'</span></button>' +
+        '</div>' +
+        '<section class="cs-card"><div class="cs-h"><h2>Derniers messages de l\'agence</h2>'+(state.events.length > 3 ? '<button class="p-link" data-go="msg">Voir tout</button>' : '')+'</div>' +
+          (evs.length ? '<ul class="cs-msgs">'+evs.map(msgLi).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') + '</section>' +
+      '</div></div>';
+  }
+  function msgLi(e){
+    var s = state.steps.filter(function(x){ return x.id === e.step_id; })[0];
+    return '<li><span class="hd"></span><div><b>'+esc(s ? s.label : "Mise à jour")+'</b> <small>· '+fdate(e.created_at)+'</small>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>';
+  }
+  function vMsg(){
+    return '<h1 class="cs-title">Messages de l\'agence</h1><p class="p-muted cs-sub">Chaque message vous est aussi envoyé par e-mail. Pensez à vérifier vos courriers indésirables (spams).</p>' +
+      '<section class="cs-card">'+(state.events.length ? '<ul class="cs-msgs">'+state.events.map(msgLi).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>')+'</section>';
+  }
+
+  function vDocs(ds, pc){
+    var d = state.dossier;
     var bourse = d.type_projet === "bourse";
     var fee = fcfa(bourse ? (state.settings.frais_bourse_etude || 10000) : (state.settings.frais_montant || 15000));
     var feeName = bourse ? "frais d'étude du dossier" : "frais d'ouverture et de suivi du dossier";
-    var payBox = state.pays.map(function(p){
-      var head = '<div class="p-pay-h">'+svg("gift",20)+'<div><small>'+esc(p.libelle)+'</small><b>'+fcfa(p.montant)+'</b></div></div>';
-      if (p.status === "en_attente") return '<div class="p-pay">'+head +
-        (state.settings.paiement_instructions ? '<div class="p-instr">'+esc(state.settings.paiement_instructions)+'</div>' : '<p>Les consignes de paiement vous ont été envoyées par e-mail.</p>') +
-        '<p class="p-ref">Motif à indiquer : <b>'+esc(d.numero)+'</b></p>' +
-        '<form class="p-form fPay" data-id="'+p.id+'"><label>Référence de votre paiement<small>Orange Money : l\'identifiant de transaction reçu par SMS (ex. : PP241214.1530.A12345). Virement : la référence du virement. Depuis l\'étranger (Western Union, MoneyGram, RIA…) : le code de transfert (MTCN). Sur place : le numéro du reçu remis par l\'agence.</small><input name="ref" required minlength="3" autocomplete="off" placeholder="Collez ici la référence"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div class="payMsg"></div></div>';
-      if (p.status === "declare") return '<div class="p-pay ok-soft">'+svg("clock",20)+'<div><b>'+esc(p.libelle)+' · '+fcfa(p.montant)+'</b><p>Paiement déclaré (référence : '+esc(p.ref)+'). Nous vérifions la réception et confirmons sous peu.</p></div></div>';
-      return '<div class="p-pay done">'+svg("check",20)+'<div><b>'+esc(p.libelle)+' · '+fcfa(p.montant)+'</b><p>Payé, merci !</p></div></div>';
-    }).join("");
-
-    var missing = REQ.filter(function(t){ return !(byType[t] && byType[t].length); });
+    function row(t){
+      var o = ds.info[t];
+      var files = o.list.map(function(x){
+        return '<div class="p-file"><span class="fi">'+svg("doc",16)+'</span><div class="fn"><span>'+esc(x.file_name)+'</span><small>'+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at)+'</small>' +
+          (x.status==="a_refaire" && x.commentaire ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
+          '<button class="p-ic" data-view="'+esc(x.file_path)+'" title="Voir" aria-label="Voir le document">'+svg("arrow",16)+'</button>' +
+          (x.status!=="valide" ? '<button class="p-ic del" data-del="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button>' : '') + '</div>';
+      }).join("");
+      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(t)+'</b><span class="p-badge '+o.st[0]+'">'+o.st[1]+'</span></div>' +
+        '<label class="btn btn-line sm p-up">'+svg("plus",15)+(o.st[0]==="redo" ? 'Remplacer' : o.list.length ? 'Ajouter' : 'Déposer')+'<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" data-type="'+esc(t)+'" hidden></label></div>' + files + '</div>';
+    }
     var submitBox = d.submitted_at
       ? '<div class="p-submitted">'+svg("check",18)+'<span>Dossier soumis le <b>'+fdate(d.submitted_at)+'</b>. Vous pouvez encore ajouter ou remplacer des documents si l\'agence vous le demande.</span></div>'
-      : '<div class="p-submit"><div><b>Quand vos documents sont prêts, soumettez votre dossier.</b><p>Après la soumission, les consignes de paiement des '+feeName+' (<b>'+fee+'</b>) vous sont envoyées par e-mail. L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
-        (missing.length ? '<p class="p-missing">'+svg("info",16)+'<span>Documents obligatoires manquants : <b>'+missing.map(esc).join(", ")+'</b></span></p>' : '') +
-        '<button class="btn btn-o" id="btnSubmit"'+(missing.length ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
+      : '<div class="p-submit"><div><b>Quand tout est prêt, soumettez votre dossier.</b><p>Vous recevrez ensuite les consignes de paiement des '+feeName+' (<b>'+fee+'</b>). L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
+        (ds.missing.length ? '<p class="p-missing">'+svg("info",16)+'<span>Documents obligatoires manquants : <b>'+ds.missing.map(esc).join(", ")+'</b></span></p>' : '') +
+        (!pc.done ? '<p class="p-missing">'+svg("info",16)+'<span>Votre profil est complété à '+pc.pct+' %. <button class="p-link" data-go="profil">Le compléter</button></span></p>' : '') +
+        '<button class="btn btn-o" id="btnSubmit"'+(ds.missing.length || !pc.done ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
+    var opt = ds.types.filter(function(t){ return !ds.info[t].req; });
+    return '<h1 class="cs-title">Mes documents</h1>' +
+      '<section class="cs-card"><div class="cs-h"><h2>Documents obligatoires</h2><span><b>'+ds.nOk+'</b>/'+REQ.length+' validés</span></div>' +
+        '<div class="cs-bar"><i style="width:'+Math.round(ds.nOk/Math.max(1,REQ.length)*100)+'%"></i></div>' +
+        '<p class="p-muted cs-small">PDF, JPG ou PNG · 3 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p></section>' +
+      (ds.redo.length ? '<div class="p-alert err">'+svg("info",18)+'<span>À refaire : <b>'+ds.redo.map(esc).join(", ")+'</b>. Le motif est indiqué sous le document.</span></div>' : '') +
+      '<div id="upMsg"></div>' + submitBox +
+      '<section class="cs-card cs-list"><h3 class="cs-lh">Obligatoires</h3>'+REQ.map(row).join("")+'</section>' +
+      '<section class="cs-card cs-list"><h3 class="cs-lh">Facultatifs · ils renforcent votre dossier</h3>'+opt.map(row).join("")+'</section>';
+  }
 
-    root.innerHTML = (notice||"") +
-      '<div class="p-top"><div><span class="eyebrow">Mon espace</span><h1>Bonjour '+esc(first)+' 👋</h1><p class="p-muted">Dossier <b>'+esc(d.numero)+'</b>'+(bourse?' · <b>Bourse gouvernementale</b>':'')+(d.type_projet==='travail'?' · <b>Contrat de travail</b>':'')+(d.destination?' · Destination : <b>'+esc(d.destination)+'</b>':'')+(d.programme?' · '+esc(d.programme):'')+'</p></div>' +
-      '<div class="p-top-act"><a class="btn btn-wa" target="_blank" rel="noopener" href="'+waLink(waMsg)+'">'+svg("wa",18)+'Une question ? WhatsApp</a><button class="btn btn-line" id="out">Se déconnecter</button></div></div>' +
-      '<div class="p-grid">' +
-        '<section class="p-card p-status"><span class="eyebrow">Où en est mon dossier ?</span>' +
-          '<div class="p-now"><span class="p-now-n">'+curPos+'<small>/'+steps.length+'</small></span><div><h2>'+esc(cur.label)+'</h2><p>'+esc(cur.description)+'</p></div></div>' +
-          '<div class="p-prog"><i style="width:'+Math.round((curPos-1)/(steps.length-1)*100)+'%"></i></div>' +
-          (lastMsg ? '<div class="p-msg">'+svg("info",18)+'<div><small>Message de l\'agence · '+fdate(lastMsg.created_at)+'</small><p>'+esc(lastMsg.message)+'</p></div></div>' : '') +
-          '<div id="payZone">'+payBox+'</div>' +
-          '<ol class="p-steps">'+stepper+'</ol>' +
-          '<p class="p-muted" style="font-size:.85rem;margin-top:14px">Dernière mise à jour : '+fdate(d.updated_at)+'. Vous recevez un e-mail à chaque nouvelle étape.</p>' +
-        '</section>' +
-        '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Mes documents</span><h2>Documents de candidature</h2></div><span class="p-count">'+nOk+'/'+REQ.length+' obligatoires validés</span></div>' +
-          '<p class="p-muted" style="margin-bottom:16px">Formats acceptés : PDF, JPG ou PNG, 3 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p>' +
-          '<div id="upMsg"></div>'+submitBox+'<div class="p-docs">'+docRows+'</div></section>' +
-        '<section class="p-card"><span class="eyebrow">Historique</span><h2 style="margin-bottom:14px">Suivi des mises à jour</h2><ul class="p-hist">'+hist+'</ul></section>' +
-      '</div>';
+  function payKind(title){
+    if (/orange|money|mobile/i.test(title)) return ["ID de transaction Orange Money", "Copiez l'identifiant reçu par SMS après le transfert.", "Ex. : PP241214.1530.A12345"];
+    if (/étranger|etranger|western|moneygram/i.test(title)) return ["Code de transfert (MTCN) ou référence", "Indiquez le code reçu à l'envoi (Western Union, MoneyGram, RIA…) ou la référence du virement international.", "Ex. : 1234567890"];
+    if (/virement|banc|banque/i.test(title)) return ["Référence du virement", "Indiquez la référence figurant sur le reçu ou l'avis de la banque.", "Ex. : VIR-20261214-0042"];
+    if (/place|agence/i.test(title)) return ["Numéro du reçu", "Indiquez le numéro inscrit sur le reçu remis par l'agence.", "Ex. : Reçu n° 006"];
+    return ["Référence de votre paiement", "Identifiant de transaction, référence du virement ou numéro du reçu.", "Collez ici la référence"];
+  }
+  function parseInstr(txt){
+    txt = String(txt || "").replace(/\r/g, "");
+    var parts = txt.split(/\n(?=[ \t]*\d+\.\s)/).filter(function(x){ return x.trim(); });
+    var intro = /^\s*\d+\.\s/.test(parts[0]) ? "" : parts.shift();
+    var foot = "";
+    var methods = parts.map(function(p){
+      var m = p.replace(/^\s*\d+\.\s*/, "");
+      var cut = m.search(/\n\s*\n/);
+      if (cut > -1) { foot += m.slice(cut).trim() + "\n"; m = m.slice(0, cut); }
+      var lines = m.split("\n");
+      return { t: lines.shift().trim(), b: lines.map(function(l){ return l.trim(); }).filter(Boolean).join("\n") };
+    });
+    return { intro: intro.trim(), methods: methods, foot: foot.trim() };
+  }
+  var PAYM = 0;
+  function vPay(){
+    var d = state.dossier, I = parseInstr(state.settings.paiement_instructions);
+    var pend = state.pays.filter(function(p){ return p.status === "en_attente"; });
+    var other = state.pays.filter(function(p){ return p.status !== "en_attente"; });
+    var out = '<h1 class="cs-title">Paiements</h1>';
+    if (!state.pays.length) out += '<section class="cs-card"><p class="p-muted">Aucun paiement pour l\'instant. Après la soumission de votre dossier, la demande de paiement apparaît ici et vous est envoyée par e-mail.</p></section>';
+    pend.forEach(function(p){
+      var m = I.methods[PAYM] || I.methods[0], k = payKind(m ? m.t : "");
+      out += '<section class="cs-card cs-due"><div class="cs-h"><div><small class="p-muted">À régler</small><h2>'+esc(p.libelle)+'</h2></div><span class="p-badge wait">En attente</span></div><p class="cs-amt">'+fcfa(p.montant)+'</p></section>' +
+        (I.methods.length ? '<h3 class="cs-step">1. Choisissez comment payer</h3><div class="cs-methods" role="group" aria-label="Moyen de paiement">' +
+          I.methods.map(function(x, i){ return '<button data-paym="'+i+'" class="'+(i===PAYM?"on":"")+'">'+esc(x.t)+'</button>'; }).join("") + '</div>' +
+          '<section class="cs-card cs-how">'+(m && m.b ? '<p class="cs-pre">'+esc(m.b)+'</p>' : '')+'<div class="cs-motif"><span>Motif à indiquer</span><b>'+esc(d.numero)+'</b></div>'+(I.foot ? '<p class="p-muted cs-small cs-pre">'+esc(I.foot)+'</p>' : '')+'</section>'
+          : '<section class="cs-card cs-how">'+(state.settings.paiement_instructions ? '<p class="cs-pre">'+esc(state.settings.paiement_instructions)+'</p>' : '<p>Les consignes de paiement vous ont été envoyées par e-mail.</p>')+'<div class="cs-motif"><span>Motif à indiquer</span><b>'+esc(d.numero)+'</b></div></section>') +
+        '<h3 class="cs-step">2. Confirmez votre paiement</h3>' +
+        '<section class="cs-card"><form class="p-form fPay" data-id="'+p.id+'"><label>'+k[0]+'<small>'+k[1]+'</small><input name="ref" required minlength="3" autocomplete="off" placeholder="'+k[2]+'"></label><button class="btn btn-o" type="submit">J\'ai payé, envoyer à l\'agence</button></form><div class="payMsg"></div><p class="p-muted cs-small">L\'agence vérifie la réception puis confirme. Vous recevez un e-mail.</p></section>';
+    });
+    if (other.length) out += '<h3 class="cs-step">Historique des paiements</h3><section class="cs-card cs-list">' + other.map(function(p){
+      var st = p.status === "declare" ? ["wait","En vérification","Référence : "+esc(p.ref)] : ["ok","Payé","Confirmé le "+fdate(p.confirmed_at)];
+      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(p.libelle)+'</b><span class="p-badge '+st[0]+'">'+st[1]+'</span></div><b class="cs-sum">'+fcfa(p.montant)+'</b></div><small class="p-muted">'+st[2]+'</small></div>';
+    }).join("") + '</section>';
+    return out;
+  }
 
-    document.getElementById("out").onclick = logout;
+  function field(x, val){
+    var id = "pf_" + x.k, v = esc(val || ""), req = x.req ? " required" : "";
+    var lab = '<span>'+esc(x.l)+(x.req ? '' : ' <small>facultatif</small>')+'</span>'+(x.h ? '<small>'+esc(x.h)+'</small>' : '');
+    var inp;
+    if (x.type === "select") inp = '<select id="'+id+'" name="'+x.k+'"'+req+'><option value="">Choisir…</option>'+x.o.map(function(o){ return '<option'+(o===val?' selected':'')+'>'+esc(o)+'</option>'; }).join("")+'</select>';
+    else if (x.type === "textarea") inp = '<textarea id="'+id+'" name="'+x.k+'" rows="3" maxlength="1000" placeholder="'+esc(x.ph||"")+'">'+v+'</textarea>';
+    else inp = '<input id="'+id+'" name="'+x.k+'" type="'+(x.type==="number"?"text":(x.type||"text"))+'"'+(x.type==="number"?' inputmode="numeric" maxlength="4"':' maxlength="160"')+' value="'+v+'" placeholder="'+esc(x.ph||"")+'"'+req+'>';
+    return '<label for="'+id+'"'+(x.type==="textarea"?' class="cs-wide"':'')+'>'+lab+inp+'</label>';
+  }
+  function vProfil(ds, pc){
+    var p = state.profile, d = state.dossier, det = p.details || {};
+    var secs = PROF.sections(d.type_projet);
+    return '<h1 class="cs-title">Mon profil</h1>' +
+      '<section class="cs-card"><div class="cs-h"><h2>'+(pc.done ? 'Profil complet' : 'Profil complété à '+pc.pct+' %')+'</h2></div><div class="cs-bar"><i style="width:'+pc.pct+'%"></i></div>' +
+        '<p class="p-muted cs-small">Ces informations nous servent à préparer votre dossier ('+esc(TYPE_LBL[d.type_projet] || TYPE_LBL.etudes)+'). Les champs sans mention « facultatif » sont nécessaires pour soumettre votre dossier.</p></section>' +
+      '<section class="cs-card"><h2 class="cs-h2">Mon compte</h2><ul class="a-info"><li><small>Nom</small>'+esc(p.full_name)+'</li><li><small>E-mail</small>'+esc(p.email)+'</li><li><small>WhatsApp</small>'+esc(p.phone)+'</li><li><small>Projet</small>'+esc(TYPE_LBL[d.type_projet] || TYPE_LBL.etudes)+(d.destination ? ' · '+esc(d.destination) : '')+'</li></ul>' +
+        '<p class="p-muted cs-small">Pour modifier ces informations ou changer de projet, écrivez-nous sur WhatsApp.</p></section>' +
+      '<form id="fProfil" class="cs-pform" novalidate>' + secs.map(function(s){
+        return '<section class="cs-card"><h2 class="cs-h2">'+esc(s.t)+'</h2><div class="cs-fgrid">'+s.f.map(function(x){ return field(x, det[x.k]); }).join("")+'</div></section>';
+      }).join("") +
+      '<div id="profMsg"></div><div class="cs-save"><button class="btn btn-o" type="submit">Enregistrer mon profil</button></div></form>' +
+      '<button class="btn btn-line cs-out-m" data-out>Se déconnecter</button>';
+  }
+
+  function bind(){
+    root.querySelectorAll("[data-go]").forEach(function(b){ b.addEventListener("click", function(){ go(b.dataset.go); }); });
+    root.querySelectorAll("[data-out]").forEach(function(b){ b.addEventListener("click", logout); });
+    root.querySelectorAll("[data-paym]").forEach(function(b){ b.addEventListener("click", function(){ PAYM = +b.dataset.paym; dashboard(); }); });
     root.querySelectorAll("input[type=file]").forEach(function(inp){ inp.addEventListener("change", function(){ upload(inp); }); });
     root.querySelectorAll("[data-view]").forEach(function(b){ b.addEventListener("click", function(){ view(b.dataset.view); }); });
     root.querySelectorAll("[data-del]").forEach(function(b){ b.addEventListener("click", function(){ del(b); }); });
@@ -287,7 +420,7 @@ window.addEventListener("DOMContentLoaded", function(){
       busy(bs, true, "Envoi…");
       sb.rpc("submit_dossier").then(function(r){
         if (r.error) { busy(bs,false); document.getElementById("upMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
-        refresh(alertBox("ok", "Votre dossier a bien été soumis. Les consignes de paiement vous sont envoyées par e-mail : l'étude de votre dossier commence dès réception du paiement."));
+        VIEW = "pay"; refresh(alertBox("ok", "Votre dossier a bien été soumis. Les consignes de paiement sont ci-dessous et vous ont aussi été envoyées par e-mail."));
       });
     });
     root.querySelectorAll(".fPay").forEach(function(fp){ fp.addEventListener("submit", function(e){
@@ -297,6 +430,18 @@ window.addEventListener("DOMContentLoaded", function(){
         refresh(alertBox("ok", "Merci ! Votre paiement est déclaré. Nous confirmons dès réception."));
       });
     }); });
+    var fp = document.getElementById("fProfil");
+    if (fp) fp.addEventListener("submit", function(e){
+      e.preventDefault();
+      var det = {}; Array.prototype.forEach.call(fp.elements, function(el){ if (el.name) det[el.name] = el.value.trim(); });
+      var b = fp.querySelector("button[type=submit]"); busy(b, true, "Enregistrement…");
+      sb.from("profiles").update({ details: det, details_updated_at: new Date().toISOString() }).eq("id", state.profile.id).then(function(r){
+        busy(b, false);
+        if (r.error) { document.getElementById("profMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
+        var c = PROF.completion(det, state.dossier.type_projet);
+        refresh(alertBox(c.done ? "ok" : "info", c.done ? "Votre profil est enregistré et complet. Merci !" : "Profil enregistré. Il reste à compléter : " + c.missing.map(esc).join(", ") + "."));
+      });
+    });
   }
 
   // Réduit les photos (JPG/PNG/WEBP) à 2000 px max en JPEG qualité 0,82 : 4 Mo -> ~500 Ko

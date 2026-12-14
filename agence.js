@@ -38,7 +38,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function loadAll(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
-      sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
+      sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
       sb.from("documents").select("id,dossier_id,status"),
       sb.from("paiements").select("id,dossier_id,status").neq("status","annule"),
       sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp").single()
@@ -112,6 +112,17 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Fiche dossier ---------- */
+  function profilCard(p, d){
+    var P = window.EA_PROFIL; if (!P) return "";
+    var det = p.details || {}, c = P.completion(det, d.type_projet);
+    var rows = P.sections(d.type_projet).map(function(sec){
+      var li = sec.f.filter(function(x){ return String(det[x.k] || "").trim(); }).map(function(x){ return '<li><small>'+esc(x.l)+'</small>'+esc(det[x.k])+'</li>'; }).join("");
+      return li ? '<h3 class="a-ph">'+esc(sec.t)+'</h3><ul class="a-info">'+li+'</ul>' : "";
+    }).join("");
+    return '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Profil du client</span><h2>'+(c.done ? 'Complet' : 'Complété à '+c.pct+' %')+'</h2></div>'+(p.details_updated_at ? '<span class="p-count">Mis à jour le '+fdate(p.details_updated_at)+'</span>' : '')+'</div>' +
+      (rows || '<p class="p-muted">Le client n\'a pas encore rempli son profil.</p>') +
+      (!c.done && rows ? '<p class="p-muted" style="font-size:.85rem;margin-top:10px">Manquant : '+c.missing.map(esc).join(", ")+'</p>' : '') + '</section>';
+  }
   function detail(id, notice){
     var d = S.dossiers.filter(function(x){ return x.id === id; })[0]; if (!d) return;
     var p = d.profiles, body = document.getElementById("aBody");
@@ -154,6 +165,7 @@ window.addEventListener("DOMContentLoaded", function(){
               '<label>Message à l\'étudiant <small>facultatif : visible dans son espace et envoyé par e-mail</small><textarea name="message" rows="3" placeholder="Ex. : Votre candidature a été envoyée à l\'université. Réponse attendue sous 3 semaines."></textarea></label>' +
               '<button class="btn btn-t" type="submit">Enregistrer la mise à jour</button></form>' +
           '</section>' +
+          profilCard(p, d) +
           '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Documents</span><h2>'+docs.length+' document'+(docs.length>1?'s':'')+'</h2></div></div>' +
             (docs.length ? docs.map(function(x){
               return '<div class="a-doc" data-id="'+x.id+'"><div class="p-file"><span class="fi">'+svg("doc",16)+'</span><div class="fn"><span><b>'+esc(x.doc_type)+'</b> · '+esc(x.file_name)+'</span><small>'+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+'</small>' +
