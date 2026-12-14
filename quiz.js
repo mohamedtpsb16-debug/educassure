@@ -3,7 +3,7 @@ window.addEventListener("DOMContentLoaded", function(){
   var root = document.getElementById("quiz");
   if (!root) return;
   var EN = (document.documentElement.lang || "fr").indexOf("en") === 0;
-  var CFG = window.EA_CONFIG || {}, WA = CFG.whatsapp || "22668535394", DEST = CFG.destinations || {};
+  var CFG = window.EA_CONFIG || {}, WA = CFG.whatsapp || "22651634444", DEST = CFG.destinations || {};
   var NAMES_EN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana" };
   var PAGES = { CN:"chine", JP:"japon", MY:"malaisie", SG:"singapour", IN:"inde", TR:"turquie", AE:"dubai", DE:"allemagne", ES:"espagne", CH:"suisse", BE:"belgique", HU:"hongrie", LU:"luxembourg", FR:"france", CA:"canada", MA:"maroc", GH:"ghana" }, SUF = EN ? "-en" : "";
   function T(fr, en){ return EN ? en : fr; }

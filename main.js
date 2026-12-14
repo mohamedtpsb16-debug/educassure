@@ -4,7 +4,7 @@
   function tr(t){ return (EN && window.EA_T) ? window.EA_T(t) : t; }
   var NAMES_EN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana" };
   function cname(d){ return EN ? (NAMES_EN[d[0]] || d[1]) : d[1]; }
-  var WA = CFG.whatsapp || "22668535394";
+  var WA = CFG.whatsapp || "22651634444";
   var SES = CFG.session || {};
   var LANGS = CFG.langues || [];
   var SOON = CFG.autresLanguesBientot !== false;

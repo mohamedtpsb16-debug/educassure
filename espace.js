@@ -4,13 +4,13 @@ window.addEventListener("DOMContentLoaded", function(){
   if (!root) return;
   var CFG = window.EA_CONFIG || {};
   var EN = (document.documentElement.lang || "fr").indexOf("en") === 0, SUF = EN ? "-en" : "";
-  var WA = CFG.whatsapp || "22668535394";
+  var WA = CFG.whatsapp || "22651634444";
   var REQ = CFG.documentsObligatoires || CFG.documentsDemandes || [];
   var OPT = CFG.documentsFacultatifs || ["Autre document"];
   var DOCS = REQ.concat(OPT);
   var sb = window.EA_SB || supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
   var REDIRECT = location.href.split("#")[0].split("?")[0];
-  var MAX = 10 * 1024 * 1024;
+  var MAX = 3 * 1024 * 1024;
 
   function esc(t){ return String(t == null ? "" : t).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
   function svg(n,s){ return '<svg width="'+(s||18)+'" height="'+(s||18)+'"><use href="#i-'+n+'"/></svg>'; }
@@ -177,19 +177,26 @@ window.addEventListener("DOMContentLoaded", function(){
   /* ---------------- Tableau de bord ---------------- */
   var state = {};
   function load(){
-    return Promise.all([
-      sb.from("profiles").select("*").single(),
-      sb.from("dossiers").select("*").single(),
-      sb.from("steps").select("*").order("position"),
-      sb.from("documents").select("*").order("uploaded_at", { ascending: false }),
-      sb.from("dossier_events").select("*").order("created_at", { ascending: false }),
-      sb.from("settings").select("frais_montant,frais_bourse_etude,paiement_instructions").single(),
-      sb.from("paiements").select("*").neq("status","annule").order("created_at")
-    ]).then(function(r){
-      for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
-      state = { profile: r[0].data, dossier: r[1].data, steps: r[2].data, docs: r[3].data, events: r[4].data, settings: r[5].data || {}, pays: r[6].data || [] };
-      if (state.profile.role === "agence") { root.innerHTML = '<div class="p-card p-narrow"><h2>Vous êtes membre de l\'équipe</h2><p class="p-muted">Les dossiers des étudiants se gèrent depuis l\'espace agence.</p><a class="btn btn-t" href="agence.html">Ouvrir l\'espace agence</a> <button class="btn btn-line" id="out2">Se déconnecter</button></div>'; document.getElementById("out2").onclick = logout; return false; }
-      return true;
+    return sb.auth.getSession().then(function(ss){
+      var uid = ss.data && ss.data.session ? ss.data.session.user.id : null;
+      if (!uid) { authView("login"); return false; }
+      return sb.from("profiles").select("*").eq("id", uid).maybeSingle().then(function(pr){
+        if (pr.error) throw pr.error;
+        if (pr.data && pr.data.role === "agence") { location.replace("agence.html"); return false; }
+        return Promise.all([
+          sb.from("dossiers").select("*").eq("student_id", uid).maybeSingle(),
+          sb.from("steps").select("*").order("position"),
+          sb.from("documents").select("*").order("uploaded_at", { ascending: false }),
+          sb.from("dossier_events").select("*").order("created_at", { ascending: false }),
+          sb.from("settings").select("frais_montant,frais_bourse_etude,paiement_instructions").single(),
+          sb.from("paiements").select("*").neq("status","annule").order("created_at")
+        ]).then(function(r){
+          for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
+          if (!r[0].data) throw new Error("Votre dossier est en cours de création. Réessayez dans quelques secondes.");
+          state = { profile: pr.data || {}, dossier: r[0].data, steps: r[1].data, docs: r[2].data, events: r[3].data, settings: r[4].data || {}, pays: r[5].data || [] };
+          return true;
+        });
+      });
     });
   }
 
@@ -240,7 +247,7 @@ window.addEventListener("DOMContentLoaded", function(){
       if (p.status === "en_attente") return '<div class="p-pay">'+head +
         (state.settings.paiement_instructions ? '<div class="p-instr">'+esc(state.settings.paiement_instructions)+'</div>' : '<p>Les consignes de paiement vous ont été envoyées par e-mail.</p>') +
         '<p class="p-ref">Motif à indiquer : <b>'+esc(d.numero)+'</b></p>' +
-        '<form class="p-form fPay" data-id="'+p.id+'"><label>Après le paiement, indiquez la référence de la transaction (ou le n° du reçu)<input name="ref" required minlength="3" placeholder="Ex. : référence du SMS de confirmation"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div class="payMsg"></div></div>';
+        '<form class="p-form fPay" data-id="'+p.id+'"><label>Référence de votre paiement<small>Orange Money : l\'identifiant de transaction reçu par SMS (ex. : PP241214.1530.A12345). Virement : la référence du virement. Sur place : le numéro du reçu remis par l\'agence.</small><input name="ref" required minlength="3" autocomplete="off" placeholder="Collez ici la référence"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div class="payMsg"></div></div>';
       if (p.status === "declare") return '<div class="p-pay ok-soft">'+svg("clock",20)+'<div><b>'+esc(p.libelle)+' · '+fcfa(p.montant)+'</b><p>Paiement déclaré (référence : '+esc(p.ref)+'). Nous vérifions la réception et confirmons sous peu.</p></div></div>';
       return '<div class="p-pay done">'+svg("check",20)+'<div><b>'+esc(p.libelle)+' · '+fcfa(p.montant)+'</b><p>Payé, merci !</p></div></div>';
     }).join("");
@@ -265,7 +272,7 @@ window.addEventListener("DOMContentLoaded", function(){
           '<p class="p-muted" style="font-size:.85rem;margin-top:14px">Dernière mise à jour : '+fdate(d.updated_at)+'. Vous recevez un e-mail à chaque nouvelle étape.</p>' +
         '</section>' +
         '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Mes documents</span><h2>Documents de candidature</h2></div><span class="p-count">'+nOk+'/'+REQ.length+' obligatoires validés</span></div>' +
-          '<p class="p-muted" style="margin-bottom:16px">Formats acceptés : PDF, JPG ou PNG, 10 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p>' +
+          '<p class="p-muted" style="margin-bottom:16px">Formats acceptés : PDF, JPG ou PNG, 3 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p>' +
           '<div id="upMsg"></div>'+submitBox+'<div class="p-docs">'+docRows+'</div></section>' +
         '<section class="p-card"><span class="eyebrow">Historique</span><h2 style="margin-bottom:14px">Suivi des mises à jour</h2><ul class="p-hist">'+hist+'</ul></section>' +
       '</div>';
@@ -320,7 +327,7 @@ window.addEventListener("DOMContentLoaded", function(){
   }
   function send(inp, f){
     var t = inp.dataset.type, msg = document.getElementById("upMsg");
-    if (f.size > MAX) { msg.innerHTML = alertBox("err", "« "+esc(f.name)+" » dépasse 10 Mo. Compressez-le ou scannez-le en qualité plus légère."); return; }
+    if (f.size > MAX) { msg.innerHTML = alertBox("err", "« "+esc(f.name)+" » dépasse 3 Mo. Réduisez sa taille (par exemple avec ilovepdf.com ou en le scannant en qualité standard), puis réessayez."); return; }
     var lab = inp.parentNode; lab.classList.add("loading"); lab.firstChild && (lab.dataset.h = lab.innerHTML);
     msg.innerHTML = alertBox("info", "Envoi de « "+esc(f.name)+" » en cours…");
     var safe = f.name.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9._-]+/g,"_").slice(-80);
