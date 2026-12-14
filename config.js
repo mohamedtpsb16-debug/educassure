@@ -79,5 +79,10 @@ window.EA_CONFIG = {
   },
 
   /* ---------- 7. CONTACTS ---------- */
-  whatsapp: "22668535394"   // numéro WhatsApp, sans + ni espaces
+  whatsapp: "22668535394",   // numéro WhatsApp, sans + ni espaces
+
+  /* ---------- 8. MESURE D'AUDIENCE ---------- */
+  // Mesure d'audience (Cloudflare Web Analytics, gratuite) ----
+  // Coller ici le « token » donné par Cloudflare. Vide = pas de mesure.
+  analyticsCloudflare: ""
 };

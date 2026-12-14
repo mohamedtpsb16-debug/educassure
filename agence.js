@@ -104,7 +104,7 @@ window.addEventListener("DOMContentLoaded", function(){
       return '<button class="a-row" data-id="'+d.id+'"><div class="a-who"><b>'+esc(p.full_name || "(sans nom)")+'</b><small>'+esc(d.numero)+' · '+esc(p.phone)+(p.partner_code?' · Partenaire '+esc(p.partner_code):'')+'</small></div>' +
         '<span class="a-dest">'+esc(d.destination || "—")+'</span><span class="a-step">'+stepPos(d.step_id)+'. '+esc(stepLabel(d.step_id))+'</span>' +
         '<span class="a-badges">' + (d.submitted_at ? '<span class="p-badge ok">Soumis</span>' : '<span class="p-badge none">Non soumis</span>') +
-        (d.type_projet === "bourse" ? '<span class="p-badge none">Bourse</span>' : '') +
+        (d.type_projet === "bourse" ? '<span class="p-badge none">Bourse</span>' : d.type_projet === "travail" ? '<span class="p-badge none">Travail</span>' : '') +
         (payState(d.id) ? '<span class="p-badge '+payState(d.id)[0]+'">'+payState(d.id)[1]+'</span>' : '') +
         (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
     }).join("");
@@ -135,7 +135,7 @@ window.addEventListener("DOMContentLoaded", function(){
             '<ul class="a-info"><li><small>Téléphone</small>'+esc(p.phone)+(wa?' <a class="p-link" target="_blank" rel="noopener" href="https://wa.me/'+wa+'">WhatsApp →</a>':'')+'</li><li><small>E-mail</small>'+esc(p.email)+'</li>' +
             '<li><small>Inscrit le</small>'+fdate(p.created_at)+'</li><li><small>Code partenaire</small>'+esc(p.partner_code || "—")+'</li>' +
             '<li><small>Soumission</small>'+(d.submitted_at ? 'Soumis le '+fdate(d.submitted_at, true) : 'Pas encore soumis')+'</li></ul>' +
-            '<div class="a-pay"><div class="a-pay-h"><b>Paiements</b><span class="p-badge none">'+(bourse?'Bourse gouvernementale':'Études')+'</span></div>' +
+            '<div class="a-pay"><div class="a-pay-h"><b>Paiements</b><span class="p-badge none">'+({bourse:'Bourse gouvernementale',travail:'Contrat de travail'}[d.type_projet]||'Études')+'</span></div>' +
               (pays.length ? pays.map(function(x){
                 return '<div class="a-payline"><div><b>'+esc(x.libelle)+'</b> · '+fcfa(x.montant)+'<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at):'')+'</small></div>' +
                   '<span class="p-badge '+PAY[x.status][0]+'">'+PAY[x.status][1]+'</span>' +
@@ -149,7 +149,7 @@ window.addEventListener("DOMContentLoaded", function(){
             '</div>' +
             '<form id="fD" class="p-form" style="margin-top:20px">' +
               '<label>Étape du dossier<select name="step">'+S.steps.map(function(s){ return '<option value="'+s.id+'"'+(s.id===d.step_id?' selected':'')+'>'+s.position+'. '+esc(s.label)+'</option>'; }).join("")+'</select></label>' +
-              '<label>Type de projet<select name="type"><option value="etudes"'+(bourse?'':' selected')+'>Études à l\'étranger</option><option value="bourse"'+(bourse?' selected':'')+'>Bourse gouvernementale</option></select></label>' +
+              '<label>Type de projet<select name="type"><option value="etudes"'+(d.type_projet==="etudes"?' selected':'')+'>Études à l\'étranger</option><option value="bourse"'+(bourse?' selected':'')+'>Bourse gouvernementale</option><option value="travail"'+(d.type_projet==="travail"?' selected':'')+'>Contrat de travail</option></select></label>' +
               '<div class="a-2"><label>Destination<input name="destination" value="'+esc(d.destination)+'"></label><label>Programme / établissement<input name="programme" value="'+esc(d.programme)+'"></label></div>' +
               '<label>Message à l\'étudiant <small>facultatif : visible dans son espace et envoyé par e-mail</small><textarea name="message" rows="3" placeholder="Ex. : Votre candidature a été envoyée à l\'université. Réponse attendue sous 3 semaines."></textarea></label>' +
               '<button class="btn btn-t" type="submit">Enregistrer la mise à jour</button></form>' +

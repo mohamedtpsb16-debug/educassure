@@ -215,4 +215,16 @@
     scan();
     if ("MutationObserver" in window) new MutationObserver(scan).observe(document.body, {childList:true, subtree:true});
   })();
+
+  // ---- Mesure d'audience (chargée après l'affichage, sans ralentir le site) ----
+  (function(){
+    var tok = (window.EA_CONFIG || {}).analyticsCloudflare;
+    if (!tok || location.protocol === "file:") return;
+    window.addEventListener("load", function(){
+      var s = document.createElement("script"); s.defer = true;
+      s.src = "https://static.cloudflareinsights.com/beacon.min.js";
+      s.setAttribute("data-cf-beacon", JSON.stringify({ token: tok }));
+      document.body.appendChild(s);
+    });
+  })();
 })();

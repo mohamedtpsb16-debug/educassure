@@ -102,7 +102,7 @@ window.addEventListener("DOMContentLoaded", function(){
             '<div class="p-lab">Numéro WhatsApp <small>choisissez votre pays, l\'indicatif s\'ajoute automatiquement</small>'+phonePicker()+'</div>' +
             '<label>E-mail<input type="email" name="email" required autocomplete="email"></label>' +
             '<label>Mot de passe <small>8 caractères minimum</small><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>' +
-            '<label>Mon projet<select name="type_projet"><option value="etudes">Études à l\'étranger</option><option value="bourse">Bourse gouvernementale</option></select></label>' +
+            '<label>Mon projet<select name="type_projet"><option value="etudes">Études à l\'étranger</option><option value="bourse">Bourse gouvernementale</option><option value="travail">Contrat de travail</option></select></label>' +
             '<label>Destination souhaitée<select name="destination">'+destOptions()+'</select></label>' +
             '<label class="p-check"><input type="checkbox" required> <span>J\'accepte que mes informations soient utilisées pour le traitement de mon dossier (<a href="mentions-legales'+SUF+'.html" target="_blank">confidentialité</a>).</span></label>' +
             '<button class="btn btn-o" type="submit">Créer mon compte</button></form>'
@@ -253,7 +253,7 @@ window.addEventListener("DOMContentLoaded", function(){
         '<button class="btn btn-o" id="btnSubmit"'+(missing.length ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
 
     root.innerHTML = (notice||"") +
-      '<div class="p-top"><div><span class="eyebrow">Mon espace</span><h1>Bonjour '+esc(first)+' 👋</h1><p class="p-muted">Dossier <b>'+esc(d.numero)+'</b>'+(bourse?' · <b>Bourse gouvernementale</b>':'')+(d.destination?' · Destination : <b>'+esc(d.destination)+'</b>':'')+(d.programme?' · '+esc(d.programme):'')+'</p></div>' +
+      '<div class="p-top"><div><span class="eyebrow">Mon espace</span><h1>Bonjour '+esc(first)+' 👋</h1><p class="p-muted">Dossier <b>'+esc(d.numero)+'</b>'+(bourse?' · <b>Bourse gouvernementale</b>':'')+(d.type_projet==='travail'?' · <b>Contrat de travail</b>':'')+(d.destination?' · Destination : <b>'+esc(d.destination)+'</b>':'')+(d.programme?' · '+esc(d.programme):'')+'</p></div>' +
       '<div class="p-top-act"><a class="btn btn-wa" target="_blank" rel="noopener" href="'+waLink(waMsg)+'">'+svg("wa",18)+'Une question ? WhatsApp</a><button class="btn btn-line" id="out">Se déconnecter</button></div></div>' +
       '<div class="p-grid">' +
         '<section class="p-card p-status"><span class="eyebrow">Où en est mon dossier ?</span>' +
