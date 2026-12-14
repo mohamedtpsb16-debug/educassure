@@ -241,13 +241,13 @@ window.addEventListener("DOMContentLoaded", function(){
 
     var bourse = d.type_projet === "bourse";
     var fee = fcfa(bourse ? (state.settings.frais_bourse_etude || 10000) : (state.settings.frais_montant || 15000));
-    var feeName = bourse ? "frais d'étude du dossier" : "frais de traitement du dossier";
+    var feeName = bourse ? "frais d'étude du dossier" : "frais d'ouverture et de suivi du dossier";
     var payBox = state.pays.map(function(p){
       var head = '<div class="p-pay-h">'+svg("gift",20)+'<div><small>'+esc(p.libelle)+'</small><b>'+fcfa(p.montant)+'</b></div></div>';
       if (p.status === "en_attente") return '<div class="p-pay">'+head +
         (state.settings.paiement_instructions ? '<div class="p-instr">'+esc(state.settings.paiement_instructions)+'</div>' : '<p>Les consignes de paiement vous ont été envoyées par e-mail.</p>') +
         '<p class="p-ref">Motif à indiquer : <b>'+esc(d.numero)+'</b></p>' +
-        '<form class="p-form fPay" data-id="'+p.id+'"><label>Référence de votre paiement<small>Orange Money : l\'identifiant de transaction reçu par SMS (ex. : PP241214.1530.A12345). Virement : la référence du virement. Sur place : le numéro du reçu remis par l\'agence.</small><input name="ref" required minlength="3" autocomplete="off" placeholder="Collez ici la référence"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div class="payMsg"></div></div>';
+        '<form class="p-form fPay" data-id="'+p.id+'"><label>Référence de votre paiement<small>Orange Money : l\'identifiant de transaction reçu par SMS (ex. : PP241214.1530.A12345). Virement : la référence du virement. Depuis l\'étranger (Western Union, MoneyGram, RIA…) : le code de transfert (MTCN). Sur place : le numéro du reçu remis par l\'agence.</small><input name="ref" required minlength="3" autocomplete="off" placeholder="Collez ici la référence"></label><button class="btn btn-o" type="submit">J\'ai effectué le paiement</button></form><div class="payMsg"></div></div>';
       if (p.status === "declare") return '<div class="p-pay ok-soft">'+svg("clock",20)+'<div><b>'+esc(p.libelle)+' · '+fcfa(p.montant)+'</b><p>Paiement déclaré (référence : '+esc(p.ref)+'). Nous vérifions la réception et confirmons sous peu.</p></div></div>';
       return '<div class="p-pay done">'+svg("check",20)+'<div><b>'+esc(p.libelle)+' · '+fcfa(p.montant)+'</b><p>Payé, merci !</p></div></div>';
     }).join("");

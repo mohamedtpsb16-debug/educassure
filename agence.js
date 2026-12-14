@@ -231,7 +231,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
       body.innerHTML = '<div class="a-detail">' +
         '<section class="p-card"><span class="eyebrow">Paiements</span><h2 style="margin:6px 0 14px">Montants et e-mails</h2><div id="sMsg"></div>' +
-        '<form id="fS" class="p-form"><label>Frais de traitement du dossier – études (FCFA) <small>demandés automatiquement à la soumission</small><input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
+        '<form id="fS" class="p-form"><label>Frais d\'ouverture et de suivi du dossier – études et travail (FCFA) <small>demandés automatiquement à la soumission</small><input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
         '<div class="a-2"><label>Étude de dossier – bourses (FCFA) <small>demandés à la soumission</small><input type="number" name="fbe" min="0" step="500" value="'+(st.frais_bourse_etude||0)+'" required></label>' +
         '<label>Accompagnement – bourses (FCFA) <small>proposé dans le dossier</small><input type="number" name="fba" min="0" step="500" value="'+(st.frais_bourse_accomp||0)+'" required></label></div>' +
         '<label>Consignes de paiement <small>envoyées par e-mail et affichées dans l\'espace de l\'étudiant</small><textarea name="instr" rows="6" placeholder="Ex. :\nOrange Money : 00 00 00 00 (nom du titulaire)\nMoov Money : 00 00 00 00\nOu en espèces à l\'agence (Kalgondé)">'+esc(st.paiement_instructions)+'</textarea></label>' +
