@@ -510,6 +510,10 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   var recovering = /type=recovery/.test(location.hash);
+
+  // Clavier mobile : on retire la barre d'onglets fixe pendant la saisie
+  document.addEventListener("focusin", function(e){ if (e.target.matches && e.target.matches("input,select,textarea")) document.body.classList.add("kb"); });
+  document.addEventListener("focusout", function(){ setTimeout(function(){ var a = document.activeElement; if (!(a && a.matches && a.matches("input,select,textarea"))) document.body.classList.remove("kb"); }, 120); });
   sb.auth.onAuthStateChange(function(ev){ if (ev === "PASSWORD_RECOVERY") { recovering = true; newPasswordView(); } });
   if (recovering) newPasswordView(); else start(/type=signup|type=email/.test(location.hash) ? alertBox("ok","Votre adresse e-mail est confirmée. Bienvenue !") : "");
 });
