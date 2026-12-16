@@ -257,7 +257,8 @@ window.addEventListener("DOMContentLoaded", function(){
   function dashboard(notice){
     var p = state.profile, d = state.dossier;
     var ds = docState(), pc = PROF.completion(p.details, d.type_projet);
-    var first = (p.full_name || "").split(" ")[0] || "";
+    var nw = String(p.full_name || "").trim().split(/\s+/).filter(Boolean);
+    var first = nw.length > 1 && nw[0] === nw[0].toUpperCase() && /[A-Z]/.test(nw[0]) ? nw.slice(1).join(" ") : (nw[0] || "");
     var waMsg = "Bonjour Educ'Assure, c'est " + (p.full_name || "") + " (dossier " + d.numero + "). J'ai une question sur mon dossier : ";
     var items = navItems(ds, pc);
     function badge(n){ return n ? '<i class="cs-dot">'+n+'</i>' : ''; }

@@ -112,6 +112,24 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Fiche dossier ---------- */
+  // « TAPSOBA Mohamed » → Mohamed ; « Awa Ouédraogo » → Awa
+  function prenomDe(n){
+    var w = String(n || "").trim().split(/\s+/).filter(Boolean);
+    if (w.length > 1 && w[0] === w[0].toUpperCase() && /[A-Z]/.test(w[0])) return w.slice(1).join(" ");
+    return w[0] || "";
+  }
+  function tplSelect(d){
+    var M = window.EA_MODELES || [], tp = d.type_projet || "etudes", groups = {}, order = [];
+    M.forEach(function(m, i){
+      if (m.t && m.t.indexOf(tp) < 0) return;
+      if (typeof m.s === "object" && !(tp === "visa" ? m.s.visa : m.s.autre)) return;
+      if (!groups[m.g]) { groups[m.g] = []; order.push(m.g); }
+      groups[m.g].push('<option value="'+i+'">'+esc(m.l)+'</option>');
+    });
+    if (!order.length) return "";
+    return '<label>Message type <small>choisissez une situation : l\'étape et le message se remplissent, vous pouvez les modifier avant d\'enregistrer</small><select id="tplSel"><option value="">Choisir un message type…</option>' +
+      order.map(function(g){ return '<optgroup label="'+esc(g)+'">'+groups[g].join("")+'</optgroup>'; }).join("") + '</select></label>';
+  }
   function profilCard(p, d){
     var P = window.EA_PROFIL; if (!P) return "";
     var det = p.details || {}, c = P.completion(det, d.type_projet);
@@ -159,6 +177,7 @@ window.addEventListener("DOMContentLoaded", function(){
                 '<input name="mt" type="number" min="500" step="500" placeholder="Montant (FCFA)" required><button class="btn btn-o sm" type="submit">Demander ce paiement</button></form>' +
             '</div>' +
             '<form id="fD" class="p-form" style="margin-top:20px">' +
+              tplSelect(d) +
               '<label>Étape du dossier<select name="step">'+S.steps.filter(function(s){ return !s.types || s.types.indexOf(d.type_projet || "etudes") > -1 || s.id === d.step_id; }).map(function(s, i){ return '<option value="'+s.id+'"'+(s.id===d.step_id?' selected':'')+'>'+(i+1)+'. '+esc(s.label)+'</option>'; }).join("")+'</select></label>' +
               '<label>Type de projet<select name="type"><option value="etudes"'+(d.type_projet==="etudes"?' selected':'')+'>Études à l\'étranger</option><option value="bourse"'+(bourse?' selected':'')+'>Bourse gouvernementale</option><option value="travail"'+(d.type_projet==="travail"?' selected':'')+'>Contrat de travail</option><option value="visa"'+(d.type_projet==="visa"?' selected':'')+'>Assistance visa</option></select></label>' +
               '<div class="a-2"><label>Destination<input name="destination" value="'+esc(d.destination)+'"></label><label>Programme / établissement<input name="programme" value="'+esc(d.programme)+'"></label></div>' +
@@ -181,6 +200,14 @@ window.addEventListener("DOMContentLoaded", function(){
         '</div>';
       document.getElementById("back").onclick = function(){ loadAll().then(render); };
       var f = document.getElementById("fD");
+      var tsel = document.getElementById("tplSel");
+      if (tsel) tsel.addEventListener("change", function(){
+        var m = (window.EA_MODELES || [])[+tsel.value]; if (!m) return;
+        var st = typeof m.s === "object" ? (d.type_projet === "visa" ? m.s.visa : m.s.autre) : m.s;
+        if (f.step.querySelector('option[value="'+st+'"]')) f.step.value = st;
+        f.message.value = m.m.replace(/\{prenom\}/g, prenomDe(p.full_name)).replace(/ ,/g, ",").replace(/\s+!/g, " !");
+        f.message.focus();
+      });
       f.addEventListener("submit", function(e){
         e.preventDefault();
         var upd = { step_id: +f.step.value, type_projet: f.type.value, destination: f.destination.value.trim(), programme: f.programme.value.trim(), message: f.message.value.trim() };
