@@ -47,7 +47,8 @@ window.addEventListener("DOMContentLoaded", function(){
       S.steps = r[0].data; S.dossiers = r[1].data; S.docs = r[2].data; S.pays = r[3].data; S.fees = r[4].data || {};
     });
   }
-  function stepPos(id){ var s = S.steps.filter(function(x){ return x.id === id; })[0]; return s ? s.position : ""; }
+  // Numéro de l'étape dans le parcours du type de dossier (1, 2, 3…)
+  function stepPos(id, tp){ tp = tp || "etudes"; var l = S.steps.filter(function(x){ return !x.types || x.types.indexOf(tp) > -1 || x.id === id; }); for (var i = 0; i < l.length; i++) if (l[i].id === id) return i + 1; return ""; }
   function fcfa(n){ return String(n||0).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " FCFA"; }
   var PAY = { en_attente:["wait","En attente"], declare:["redo","Déclaré"], confirme:["ok","Payé"], annule:["none","Annulé"] };
   function payState(did){ var l = S.pays.filter(function(x){ return x.dossier_id === did; });
@@ -130,7 +131,7 @@ window.addEventListener("DOMContentLoaded", function(){
     el.innerHTML = rows.map(function(d){
       var p = d.profiles, t = todoCount(d.id);
       return '<button class="a-row" data-id="'+d.id+'"><div class="a-who"><b>'+esc(p.full_name || "(sans nom)")+'</b><small>'+esc(d.numero)+' · '+esc(p.phone)+(p.partner_code?' · Partenaire '+esc(p.partner_code):'')+'</small></div>' +
-        '<span class="a-dest">'+esc(d.destination || "—")+'</span><span class="a-step">'+stepPos(d.step_id)+'. '+esc(stepLabel(d.step_id))+'</span>' +
+        '<span class="a-dest">'+esc(d.destination || "—")+'</span><span class="a-step">'+stepPos(d.step_id, d.type_projet)+'. '+esc(stepLabel(d.step_id))+'</span>' +
         '<span class="a-badges">' + (d.submitted_at ? '<span class="p-badge ok">Soumis</span>' : '<span class="p-badge none">Non soumis</span>') +
         (d.type_projet === "bourse" ? '<span class="p-badge none">Bourse</span>' : d.type_projet === "travail" ? '<span class="p-badge none">Travail</span>' : d.type_projet === "visa" ? '<span class="p-badge none">Visa</span>' : '') +
         (payState(d.id) ? '<span class="p-badge '+payState(d.id)[0]+'">'+payState(d.id)[1]+'</span>' : '') +
