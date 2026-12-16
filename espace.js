@@ -83,7 +83,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function destOptions(){
     var D = CFG.destinations || {}, o = '<option value="">Je ne sais pas encore</option>';
     var groups = {asie:"Asie et Moyen-Orient",europe:"Europe",amerique:"Amérique du Nord",afrique:"Afrique"};
-    var NEN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana" };
+    var NEN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana", KR:"South Korea", CY:"Cyprus", IT:"Italy", LT:"Lithuania", MT:"Malta", NL:"Netherlands", SN:"Senegal" };
     if (EN) groups = {asie:"Asia and the Middle East",europe:"Europe",amerique:"North America",afrique:"Africa"};
     Object.keys(groups).forEach(function(k){ if (D[k]) o += '<optgroup label="'+groups[k]+'">' + D[k].map(function(d){ return '<option value="'+esc(d[1])+'">'+esc(EN ? (NEN[d[0]] || d[1]) : d[1])+'</option>'; }).join("") + '</optgroup>'; });
     return o;

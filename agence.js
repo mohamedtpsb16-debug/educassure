@@ -62,7 +62,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function shell(){
     root.innerHTML =
       '<div class="p-top"><div><span class="eyebrow">Espace agence</span><h1>Suivi des dossiers</h1></div><div class="p-top-act">' +
-      '<div class="a-tabs"><button data-tab="dossiers">Dossiers</button><button data-tab="annonces">Annonces</button><button data-tab="reglages">Réglages</button><button data-tab="equipe">Équipe</button></div>' +
+      '<div class="a-tabs"><button data-tab="dossiers">Dossiers</button><button data-tab="annonces">Annonces</button><button data-tab="formations">Formations</button><button data-tab="reglages">Réglages</button><button data-tab="equipe">Équipe</button></div>' +
       '<button class="btn btn-line" id="out">Se déconnecter</button></div></div><div id="aBody"></div>';
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
     document.getElementById("out").onclick = function(){ sb.auth.signOut().then(function(){ loginView(); }); };
@@ -99,6 +99,7 @@ window.addEventListener("DOMContentLoaded", function(){
     if (S.tab === "equipe") return teamView();
     if (S.tab === "reglages") return settingsView();
     if (S.tab === "annonces") return annoncesView();
+    if (S.tab === "formations") return formationsView();
     var body = document.getElementById("aBody");
     var totalTodo = S.docs.filter(function(d){ return d.status === "recu"; }).length;
     var totalPay = S.pays.filter(function(x){ return x.status === "declare"; }).length;
@@ -429,6 +430,87 @@ window.addEventListener("DOMContentLoaded", function(){
     }).catch(function(e){ body.innerHTML = alertBox("err", errFr(e)); });
   }
 
+
+  /* ---------- Formations : session, langues, formations techniques (site public mis à jour sans code) ---------- */
+  var JOURS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"], MOIS_FR = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+  function dateLongue(iso){ var p = String(iso || "").split("-"); if (p.length < 3) return ""; var d = new Date(+p[0], +p[1]-1, +p[2]); return JOURS[d.getDay()] + " " + (+p[2] === 1 ? "1er" : +p[2]) + " " + MOIS_FR[+p[1]-1] + " " + p[0]; }
+  function isoDe(txt){ var m = String(txt || "").toLowerCase().match(/(\d{1,2})(?:er)?\s+([a-zéû]+)\s+(\d{4})/); if (!m) return ""; var mo = MOIS_FR.indexOf(m[2]); if (mo < 0) return ""; return m[3] + "-" + ("0" + (mo + 1)).slice(-2) + "-" + ("0" + m[1]).slice(-2); }
+  function formationsView(notice){
+    var body = document.getElementById("aBody");
+    body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement…</div>';
+    sb.from("contenus").select("valeur,updated_at").eq("cle", "formations").maybeSingle().then(function(r){
+      if (r.error) throw r.error;
+      var C = window.EA_CONFIG || {};
+      var v = (r.data && r.data.valeur) || { session: C.session || {}, langues: C.langues || [], autresLanguesBientot: C.autresLanguesBientot !== false, techniques: [["Mécanique","Les bases et la pratique pour intervenir sur les systèmes mécaniques."],["Électricité","Installations électriques, sécurité et bonnes pratiques."],["Électronique","Composants, circuits et dépannage."],["Froid et climatisation","Installation et entretien des équipements de froid et de climatisation."]].map(function(x){ return { titre: x[0], texte: x[1], active: true }; }), techniquesInfo: "Dates et modalités des formations techniques : renseignez-vous auprès d'un conseiller." };
+      var ses = v.session || {}, langs = (v.langues || []).slice(), techs = (v.techniques || []).slice();
+      function langRow(l, i){
+        return '<div class="ad-frow" data-li="'+i+'"><label>Langue<input name="l_nom" required maxlength="40" value="'+esc(l.nom || "")+'" placeholder="Ex. : Allemand"></label>' +
+          '<label>Écriture <small>affichée sur la carte</small><input name="l_code" maxlength="12" value="'+esc(l.code || "")+'" placeholder="DE"></label>' +
+          '<label>Début des cours<input type="date" name="l_date" value="'+esc(l.debutDate || isoDe(l.debut))+'"></label>' +
+          '<label class="ad-check"><input type="checkbox" name="l_on"'+(l.active === false ? '' : ' checked')+'> Ouverte <small>décochez pour la retirer du site sans la supprimer</small></label>' +
+          '<button type="button" class="p-ic del" data-ldel="'+i+'" aria-label="Supprimer cette langue">'+svg("x",16)+'</button></div>';
+      }
+      function techRow(t, i){
+        return '<div class="ad-frow t" data-ti="'+i+'"><label>Formation<input name="t_titre" required maxlength="60" value="'+esc(t.titre || "")+'" placeholder="Ex. : Plomberie"></label>' +
+          '<label>Description courte<input name="t_texte" maxlength="160" value="'+esc(t.texte || "")+'" placeholder="Ce que l\'on apprend, en une phrase"></label>' +
+          '<label class="ad-check"><input type="checkbox" name="t_on"'+(t.active === false ? '' : ' checked')+'> Ouverte</label>' +
+          '<button type="button" class="p-ic del" data-tdel="'+i+'" aria-label="Supprimer cette formation">'+svg("x",16)+'</button></div>';
+      }
+      function draw(){
+        body.innerHTML = (notice || "") + '<form id="fF" class="p-form ad-form-f">' +
+          '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">Session de langues</h3><a class="p-link" href="formations.html" target="_blank" rel="noopener">Voir la page Formations →</a></div>' +
+            '<div class="ad-fgrid"><label>Nom de la session <small>affiché « Session de … »</small><input name="s_nom" maxlength="40" value="'+esc(ses.nom || "")+'" placeholder="janvier 2027"></label>' +
+            '<label>Frais d\'inscription offerts jusqu\'au <small>laisser vide s\'il n\'y en a pas ; le compte à rebours suit cette date</small><input type="date" name="s_free" value="'+esc(ses.inscriptionGratuiteJusquau || "")+'"></label></div>' +
+            '<div class="ad-fgrid"><label>Rythme<input name="s_rythme" maxlength="60" value="'+esc(ses.rythme || "")+'" placeholder="3 séances de 2 h par semaine"></label>' +
+            '<label>Durée<input name="s_duree" maxlength="40" value="'+esc(ses.duree || "")+'" placeholder="Session de 3 mois"></label></div>' +
+          '</section>' +
+          '<section class="p-card"><h3 class="ad-h">Langues</h3><div id="lRows">' + langs.map(langRow).join("") + '</div>' +
+            '<div class="ad-act"><button type="button" class="btn btn-line sm" id="lAdd">'+svg("plus",16)+'Ajouter une langue</button></div>' +
+            '<label class="ad-check"><input type="checkbox" name="soon"'+(v.autresLanguesBientot === false ? '' : ' checked')+'> Afficher la carte « Bientôt, d\'autres langues »</label></section>' +
+          '<section class="p-card"><h3 class="ad-h">Formations techniques</h3><div id="tRows">' + techs.map(techRow).join("") + '</div>' +
+            '<div class="ad-act"><button type="button" class="btn btn-line sm" id="tAdd">'+svg("plus",16)+'Ajouter une formation</button></div>' +
+            '<label>Phrase sous la liste <small>dates, modalités…</small><input name="t_info" maxlength="200" value="'+esc(v.techniquesInfo || "")+'" placeholder="Dates et modalités : renseignez-vous auprès d\'un conseiller."></label></section>' +
+          '<div class="ad-save"><button class="btn btn-t" type="submit">Enregistrer et mettre le site à jour</button>' +
+          (r.data && r.data.updated_at ? '<small class="p-muted">Dernière mise à jour : ' + new Date(r.data.updated_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) + '</small>' : '') + '</div>' +
+          '<p class="p-muted" style="font-size:.85rem">Le site affiche les changements en moins d\'une minute. Les nouveaux textes apparaissent en français sur la version anglaise du site.</p>' +
+        '</form>';
+        var f = document.getElementById("fF");
+        function collect(){
+          langs = Array.prototype.map.call(f.querySelectorAll("[data-li]"), function(row){
+            var d = row.querySelector('[name="l_date"]').value;
+            return { nom: row.querySelector('[name="l_nom"]').value.trim(), code: row.querySelector('[name="l_code"]').value.trim(), debutDate: d, debut: d ? dateLongue(d) : "", active: row.querySelector('[name="l_on"]').checked };
+          });
+          techs = Array.prototype.map.call(f.querySelectorAll("[data-ti]"), function(row){
+            return { titre: row.querySelector('[name="t_titre"]').value.trim(), texte: row.querySelector('[name="t_texte"]').value.trim(), active: row.querySelector('[name="t_on"]').checked };
+          });
+          ses = { nom: f.s_nom.value.trim(), rythme: f.s_rythme.value.trim(), duree: f.s_duree.value.trim(), inscriptionGratuiteJusquau: f.s_free.value || "" };
+          v = { session: ses, langues: langs, autresLanguesBientot: f.soon.checked, techniques: techs, techniquesInfo: f.t_info.value.trim() };
+        }
+        document.getElementById("lAdd").onclick = function(){ collect(); langs.push({ nom: "", code: "", debut: "", active: true }); draw(); var x = body.querySelectorAll('[name="l_nom"]'); if (x.length) x[x.length-1].focus(); };
+        document.getElementById("tAdd").onclick = function(){ collect(); techs.push({ titre: "", texte: "", active: true }); draw(); var x = body.querySelectorAll('[name="t_titre"]'); if (x.length) x[x.length-1].focus(); };
+        body.querySelectorAll("[data-ldel],[data-tdel]").forEach(function(b){ b.onclick = function(){
+          collect();
+          var isL = b.hasAttribute("data-ldel"), i = +(isL ? b.dataset.ldel : b.dataset.tdel), nom = isL ? langs[i].nom : techs[i].titre;
+          ASK({ titre: "Supprimer « " + (nom || "cette ligne") + " » ?", texte: "Pour la retirer seulement du site, décochez plutôt « Ouverte ». La suppression prend effet quand vous enregistrez.", ok: "Supprimer", danger: true }).then(function(x){
+            if (!x.ok) return; (isL ? langs : techs).splice(i, 1); draw();
+          });
+        }; });
+        f.addEventListener("submit", function(e){
+          e.preventDefault(); collect();
+          var open = langs.filter(function(l){ return l.active; });
+          if (open.some(function(l){ return !l.debutDate; })) return body.insertAdjacentHTML("afterbegin", alertBox("err", "Indiquez la date de début de chaque langue ouverte."));
+          var btn = f.querySelector('[type="submit"]'); btn.disabled = true;
+          sb.from("contenus").upsert({ cle: "formations", valeur: v, updated_at: new Date().toISOString() }).then(function(x){
+            btn.disabled = false;
+            if (x.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(x.error)));
+            try { localStorage.removeItem("ea_form"); } catch(e2) {}
+            formationsView(alertBox("ok", "Formations enregistrées : le site est à jour."));
+          });
+        });
+      }
+      draw();
+    }).catch(function(e){ body.innerHTML = alertBox("err", errFr(e)); });
+  }
   var SET_TAB = "montants", LOG_N = 15;
   function settingsView(){
     var body = document.getElementById("aBody");

@@ -4,8 +4,8 @@ window.addEventListener("DOMContentLoaded", function(){
   if (!root) return;
   var EN = (document.documentElement.lang || "fr").indexOf("en") === 0;
   var CFG = window.EA_CONFIG || {}, WA = CFG.whatsapp || "22651634444", DEST = CFG.destinations || {};
-  var NAMES_EN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana" };
-  var PAGES = { CN:"chine", JP:"japon", MY:"malaisie", SG:"singapour", IN:"inde", TR:"turquie", AE:"dubai", DE:"allemagne", ES:"espagne", CH:"suisse", BE:"belgique", HU:"hongrie", LU:"luxembourg", FR:"france", CA:"canada", MA:"maroc", GH:"ghana" }, SUF = EN ? "-en" : "";
+  var NAMES_EN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana", KR:"South Korea", CY:"Cyprus", IT:"Italy", LT:"Lithuania", MT:"Malta", NL:"Netherlands", SN:"Senegal" };
+  var PAGES = { CN:"chine", JP:"japon", MY:"malaisie", SG:"singapour", IN:"inde", TR:"turquie", AE:"dubai", DE:"allemagne", ES:"espagne", CH:"suisse", BE:"belgique", HU:"hongrie", LU:"luxembourg", FR:"france", CA:"canada", MA:"maroc", GH:"ghana", KR:"coree", CY:"chypre", IT:"italie", LT:"lituanie", MT:"malte", NL:"pays-bas", SN:"senegal" }, SUF = EN ? "-en" : "";
   function T(fr, en){ return EN ? en : fr; }
 
   var Q = [
@@ -34,11 +34,11 @@ window.addEventListener("DOMContentLoaded", function(){
   ];
 
   // Profils indicatifs des destinations, utilisés seulement pour orienter les suggestions
-  var FR = ["FR","BE","CH","LU","MA","CA"];
-  var ENG = ["CN","MY","SG","IN","AE","TR","HU","GH","DE","CA","JP"];
-  var NEW = ["JP","CN","DE","ES","TR"];
-  var EXP = { far:["JP","CN","MY","SG","IN","AE","TR"], near:["MA","GH","BE","FR"], intl:["SG","AE","CA","DE","CH","MY","LU"] };
-  var COST = { low:["TR","IN","MY","MA","GH","CN","HU"], mid:["DE","ES","BE","FR","JP"], high:["CA","CH","SG","AE","LU"] };
+  var FR = ["FR","BE","CH","LU","MA","CA","SN"];
+  var ENG = ["CN","MY","SG","IN","AE","TR","HU","GH","DE","CA","JP","CY","LT","MT","NL","KR"];
+  var NEW = ["JP","CN","DE","ES","TR","KR","IT"];
+  var EXP = { far:["JP","CN","MY","SG","IN","AE","TR"], near:["MA","GH","SN","BE","FR"], intl:["SG","AE","CA","DE","CH","MY","LU","NL","MT","CY"] };
+  var COST = { low:["TR","IN","MY","MA","GH","CN","HU","SN","LT","CY"], mid:["DE","ES","BE","FR","JP","IT","MT","KR"], high:["CA","CH","SG","AE","LU","NL"] };
   var GRANTS = ["CN"];
 
   var A = {}, step = 0;

@@ -45,10 +45,10 @@ window.EA_CONFIG = {
      [ code à 2 lettres, nom du pays, « étudier ... » ]
      La France reste toujours en dernier.                                  */
   destinations: {
-    asie:     [["CN","Chine","en Chine"],["JP","Japon","au Japon"],["MY","Malaisie","en Malaisie"],["SG","Singapour","à Singapour"],["IN","Inde","en Inde"],["TR","Turquie","en Turquie"],["AE","Dubaï","à Dubaï"]],
-    europe:   [["DE","Allemagne","en Allemagne"],["ES","Espagne","en Espagne"],["CH","Suisse","en Suisse"],["BE","Belgique","en Belgique"],["HU","Hongrie","en Hongrie"],["LU","Luxembourg","au Luxembourg"],["FR","France","en France"]],
+    asie:     [["CN","Chine","en Chine"],["JP","Japon","au Japon"],["MY","Malaisie","en Malaisie"],["SG","Singapour","à Singapour"],["IN","Inde","en Inde"],["TR","Turquie","en Turquie"],["AE","Dubaï","à Dubaï"],["KR","Corée du Sud","en Corée du Sud"]],
+    europe:   [["DE","Allemagne","en Allemagne"],["ES","Espagne","en Espagne"],["CH","Suisse","en Suisse"],["BE","Belgique","en Belgique"],["HU","Hongrie","en Hongrie"],["LU","Luxembourg","au Luxembourg"],["CY","Chypre","à Chypre"],["IT","Italie","en Italie"],["LT","Lituanie","en Lituanie"],["MT","Malte","à Malte"],["NL","Pays-Bas","aux Pays-Bas"],["FR","France","en France"]],
     amerique: [["CA","Canada","au Canada"]],
-    afrique:  [["MA","Maroc","au Maroc"],["GH","Ghana","au Ghana"]]
+    afrique:  [["MA","Maroc","au Maroc"],["GH","Ghana","au Ghana"],["SN","Sénégal","au Sénégal"]]
   },
 
   /* ---------- 5. ESPACE ÉTUDIANT ----------
