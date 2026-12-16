@@ -73,7 +73,7 @@ window.addEventListener("DOMContentLoaded", function(){
     var body = document.getElementById("aBody");
     var totalTodo = S.docs.filter(function(d){ return d.status === "recu"; }).length;
     var totalPay = S.pays.filter(function(x){ return x.status === "declare"; }).length;
-    var counts = S.steps.map(function(s){ return '<button class="a-stat'+(String(S.filter.step)===String(s.id)?' on':'')+'" data-step="'+s.id+'"><b>'+S.dossiers.filter(function(d){ return d.step_id === s.id; }).length+'</b><span>'+esc(s.label)+'</span></button>'; }).join("");
+    var counts = S.steps.filter(function(s){ return String(S.filter.step) === String(s.id) || S.dossiers.some(function(d){ return d.step_id === s.id; }); }).map(function(s){ return '<button class="a-stat'+(String(S.filter.step)===String(s.id)?' on':'')+'" data-step="'+s.id+'"><b>'+S.dossiers.filter(function(d){ return d.step_id === s.id; }).length+'</b><span>'+esc(s.label)+'</span></button>'; }).join("");
     body.innerHTML =
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
       '<button class="a-stat warn'+(S.filter.todo?' on':'')+'" data-todo="1"><b>'+totalTodo+'</b><span>Documents à vérifier</span></button>' +
