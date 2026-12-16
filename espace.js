@@ -272,7 +272,9 @@ window.addEventListener("DOMContentLoaded", function(){
     root.innerHTML = '<div class="cs">' + side + '<div class="cs-main"><div class="cs-chip-m">Dossier <b>'+esc(d.numero)+'</b></div>' + (notice||"") + body(ds, pc, first, waMsg) + '</div>' + tabs + '</div>';
     bind();
   }
-  function go(v){ VIEW = v; dashboard(); window.scrollTo(0, 0); }
+  function go(v){ if (v !== VIEW) PEDIT = false; VIEW = v; dashboard(); window.scrollTo(0, 0); }
+  var PEDIT = false;
+  function fval(x, v){ if (!v) return ""; if (x.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(v)) { var q = v.split("-"); return q[2]+"/"+q[1]+"/"+q[0]; } return v; }
 
   function progress(){
     var steps = state.steps, d = state.dossier;
@@ -300,13 +302,16 @@ window.addEventListener("DOMContentLoaded", function(){
         progress() +
       '</div><div class="cs-col">' +
         '<div class="cs-quick">' +
-          '<button data-go="docs">'+svg("doc",20)+'<b>Documents</b><span>'+ds.nOk+'/'+REQ.length+' obligatoires validés</span></button>' +
-          '<button data-go="pay">'+svg("gift",20)+'<b>Paiements</b><span>'+(nPay ? nPay + ' en attente' : (state.pays.length ? 'À jour' : 'Aucun pour l\'instant'))+'</span></button>' +
-          '<button data-go="profil">'+svg("user",20)+'<b>Mon profil</b><span>'+(pc.done ? 'Complet' : 'Complété à '+pc.pct+' %')+'</span></button>' +
+          tile("docs", "doc", "Documents", ds.nOk+'/'+REQ.length+' obligatoires validés', ds.missing.length > 0) +
+          tile("pay", "gift", "Paiements", nPay ? nPay + ' en attente' : (state.pays.length ? 'À jour' : 'Aucun pour l\'instant'), nPay > 0) +
+          tile("profil", "user", "Mon profil", pc.done ? 'Complet' : 'Complété à '+pc.pct+'\u00a0%', !pc.done) +
         '</div>' +
         '<section class="cs-card"><div class="cs-h"><h2>Derniers messages de l\'agence</h2>'+(state.events.length > 3 ? '<button class="p-link" data-go="msg">Voir tout</button>' : '')+'</div>' +
           (evs.length ? '<ul class="cs-msgs">'+evs.map(msgLi).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') + '</section>' +
       '</div></div>';
+  }
+  function tile(v, ic, t, sub, warn){
+    return '<button class="cs-tile'+(warn ? ' warn' : '')+'" data-go="'+v+'"><span class="cs-ti">'+svg(ic,20)+'</span><b>'+t+'</b><span class="cs-ts">'+sub+'</span><em>Ouvrir '+svg("arrow",14)+'</em></button>';
   }
   function msgLi(e){
     var s = state.steps.filter(function(x){ return x.id === e.step_id; })[0];
@@ -409,15 +414,26 @@ window.addEventListener("DOMContentLoaded", function(){
   function vProfil(ds, pc){
     var p = state.profile, d = state.dossier, det = p.details || {};
     var secs = PROF.sections(d.type_projet);
+    var has = Object.keys(det).some(function(k){ return det[k]; }), edit = PEDIT || !has;
     return '<h1 class="cs-title">Mon profil</h1>' +
-      '<section class="cs-card"><div class="cs-h"><h2>'+(pc.done ? 'Profil complet' : 'Profil complété à '+pc.pct+' %')+'</h2></div><div class="cs-bar"><i style="width:'+pc.pct+'%"></i></div>' +
-        '<p class="p-muted cs-small">Ces informations nous servent à préparer votre dossier ('+esc(TYPE_LBL[d.type_projet] || TYPE_LBL.etudes)+'). Les champs sans mention « facultatif » sont nécessaires pour soumettre votre dossier.</p></section>' +
+      '<section class="cs-card"><div class="cs-h"><h2>'+(pc.done ? 'Profil complet' : 'Profil complété à '+pc.pct+'\u00a0%')+'</h2></div><div class="cs-bar"><i style="width:'+pc.pct+'%"></i></div>' +
+        '<p class="p-muted cs-small">Ces informations nous servent à préparer votre dossier ('+esc(TYPE_LBL[d.type_projet] || TYPE_LBL.etudes)+').'+(edit ? ' Les champs sans mention « facultatif » sont nécessaires pour soumettre votre dossier.' : '')+'</p>' +
+        (edit ? '' : '<button class="btn '+(pc.done ? 'btn-line' : 'btn-o')+' cs-pbtn" data-pedit>'+(pc.done ? 'Modifier mon profil' : 'Compléter mon profil')+' '+svg("arrow",16)+'</button>') + '</section>' +
       '<section class="cs-card"><h2 class="cs-h2">Mon compte</h2><ul class="a-info"><li><small>Nom</small>'+esc(p.full_name)+'</li><li><small>E-mail</small>'+esc(p.email)+'</li><li><small>WhatsApp</small>'+esc(p.phone)+'</li><li><small>Projet</small>'+esc(TYPE_LBL[d.type_projet] || TYPE_LBL.etudes)+(d.destination ? ' · '+esc(d.destination) : '')+'</li></ul>' +
         '<p class="p-muted cs-small">Pour modifier ces informations ou changer de projet, écrivez-nous sur WhatsApp.</p></section>' +
+      (edit ?
       '<form id="fProfil" class="cs-pform" novalidate>' + secs.map(function(s){
         return '<section class="cs-card"><h2 class="cs-h2">'+esc(s.t)+'</h2><div class="cs-fgrid">'+s.f.map(function(x){ return field(x, det[x.k]); }).join("")+'</div></section>';
       }).join("") +
-      '<div id="profMsg"></div><div class="cs-save"><button class="btn btn-o" type="submit">Enregistrer mon profil</button></div></form>' +
+      '<div id="profMsg"></div><div class="cs-save"><button class="btn btn-o" type="submit">Enregistrer mon profil</button>'+(has ? '<button class="btn btn-line" type="button" id="pCancel">Annuler</button>' : '')+'</div></form>'
+      :
+      secs.map(function(s){
+        return '<section class="cs-card"><h2 class="cs-h2">'+esc(s.t)+'</h2><dl class="cs-dl">'+s.f.map(function(x){
+          var v = fval(x, det[x.k]);
+          return '<div><dt>'+esc(x.l)+'</dt><dd>'+(v ? esc(v) : (x.req ? '<span class="cs-miss">À compléter</span>' : '<span class="p-muted">—</span>'))+'</dd></div>';
+        }).join("")+'</dl></section>';
+      }).join("") +
+      '<div class="cs-save"><button class="btn btn-o" data-pedit>'+svg("doc",18)+(pc.done ? 'Modifier mon profil' : 'Compléter mon profil')+'</button></div>') +
       '<button class="btn btn-line cs-out-m" data-out>Se déconnecter</button>';
   }
 
@@ -445,6 +461,8 @@ window.addEventListener("DOMContentLoaded", function(){
         refresh(alertBox("ok", "Merci ! Votre paiement est déclaré. Nous confirmons dès réception."));
       });
     }); });
+    root.querySelectorAll("[data-pedit]").forEach(function(b){ b.addEventListener("click", function(){ PEDIT = true; dashboard(); var f = document.getElementById("fProfil"); if (f) f.scrollIntoView({ block: "start" }); }); });
+    var pcx = document.getElementById("pCancel"); if (pcx) pcx.addEventListener("click", function(){ PEDIT = false; dashboard(); window.scrollTo(0, 0); });
     var fp = document.getElementById("fProfil");
     if (fp) fp.addEventListener("submit", function(e){
       e.preventDefault();
@@ -454,6 +472,7 @@ window.addEventListener("DOMContentLoaded", function(){
         busy(b, false);
         if (r.error) { document.getElementById("profMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
         var c = PROF.completion(det, state.dossier.type_projet);
+        PEDIT = false; window.scrollTo(0, 0);
         refresh(alertBox(c.done ? "ok" : "info", c.done ? "Votre profil est enregistré et complet. Merci !" : "Profil enregistré. Il reste à compléter : " + c.missing.map(esc).join(", ") + "."));
       });
     });

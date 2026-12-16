@@ -39,7 +39,7 @@ window.addEventListener("DOMContentLoaded", function(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
       sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
-      sb.from("documents").select("id,dossier_id,status"),
+      sb.from("documents").select("id,dossier_id,status,doc_type,file_name"),
       sb.from("paiements").select("id,dossier_id,status").neq("status","annule"),
       sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa").single()
     ]).then(function(r){
@@ -77,14 +77,15 @@ window.addEventListener("DOMContentLoaded", function(){
       var TYPES = { etudes: "Études", bourse: "Bourse", travail: "Travail", visa: "Visa" };
       var fields = [], seen = {};
       ["etudes","bourse","travail","visa"].forEach(function(t){ if (P) P.sections(t).forEach(function(sec){ sec.f.forEach(function(x){ if (!seen[x.k]) { seen[x.k] = 1; fields.push(x); } }); }); });
-      var head = ["N° dossier","Nom","E-mail","Téléphone","Type","Destination","Programme","Étape","Créé le","Soumis le","Payé (FCFA)","En attente (FCFA)","Détail des paiements","Code partenaire"].concat(fields.map(function(x){ return x.l; }));
+      var head = ["N° dossier","Nom","E-mail","Téléphone","Type","Destination","Programme","Étape","Créé le","Soumis le","Payé (FCFA)","En attente (FCFA)","Détail des paiements","Documents déposés","Liste des documents","Code partenaire"].concat(fields.map(function(x){ return x.l; }));
       var rows = S.dossiers.map(function(d){
         var p = d.profiles || {}, det = p.details || {}, st = S.steps.filter(function(x){ return x.id === d.step_id; })[0];
         var mine = pays.filter(function(x){ return x.dossier_id === d.id; });
         var paid = mine.filter(function(x){ return x.status === "confirme"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
         var due = mine.filter(function(x){ return x.status !== "confirme"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+        var dd = S.docs.filter(function(x){ return x.dossier_id === d.id; });
         var detail = mine.map(function(x){ return x.libelle + " : " + x.montant + " (" + (PAY[x.status] ? PAY[x.status][1] : x.status) + ")"; }).join(" | ");
-        return [d.numero, p.full_name, p.email, p.phone, TYPES[d.type_projet] || "", d.destination, d.programme, st ? st.label : "", (d.created_at||"").slice(0,10), (d.submitted_at||"").slice(0,10), paid, due, detail, p.partner_code || ""]
+        return [d.numero, p.full_name, p.email, p.phone, TYPES[d.type_projet] || "", d.destination, d.programme, st ? st.label : "", (d.created_at||"").slice(0,10), (d.submitted_at||"").slice(0,10), paid, due, detail, dd.length, dd.map(function(x){ return x.doc_type + " (" + (DOC_ST[x.status] || x.status) + ")"; }).join(" | "), p.partner_code || ""]
           .concat(fields.map(function(x){ return det[x.k] || ""; }));
       });
       var csv = "\ufeff" + [head].concat(rows).map(function(r){ return r.map(function(v){ v = String(v == null ? "" : v); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";"); }).join("\r\n");
@@ -93,6 +94,52 @@ window.addEventListener("DOMContentLoaded", function(){
       a.download = "educassure-dossiers-" + new Date().toISOString().slice(0,10) + ".csv";
       document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     });
+  }
+
+  /* ---------- Export des documents en ZIP (un dossier par étudiant + liste récapitulative) ---------- */
+  function loadZip(){
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    return new Promise(function(res, rej){
+      var sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+      sc.onload = function(){ res(window.JSZip); }; sc.onerror = function(){ rej(new Error("zip")); }; document.head.appendChild(sc);
+    });
+  }
+  function propre(t){ return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 80) || "sans-nom"; }
+  var DOC_ST = { recu: "À vérifier", valide: "Validé", a_refaire: "À refaire" };
+  function zipDocs(btn, rows){
+    var old = btn.innerHTML; btn.disabled = true; btn.textContent = "Préparation…";
+    function fin(msg, ok){ btn.disabled = false; btn.innerHTML = old; if (msg) document.getElementById("aBody").insertAdjacentHTML("afterbegin", alertBox(ok ? "ok" : "err", msg)); }
+    var ids = rows.map(function(d){ return d.id; }), byId = {}; rows.forEach(function(d){ byId[d.id] = d; });
+    Promise.all([loadZip(), sb.from("documents").select("dossier_id,doc_type,file_path,file_name,size_bytes,status,uploaded_at").in("dossier_id", ids)]).then(function(r){
+      var JSZip = r[0], res = r[1];
+      if (res.error) throw res.error;
+      var docs = (res.data || []).sort(function(a, b){ return (a.uploaded_at || "") < (b.uploaded_at || "") ? -1 : 1; });
+      if (!docs.length) return fin("Aucun document déposé dans ces dossiers.", false);
+      var zip = new JSZip(), lignes = [["N° dossier","Étudiant","Document","Fichier","Statut","Déposé le","Taille (Ko)","Téléchargé"]], i = 0, faits = 0, echecs = 0, used = {};
+      function suivant(){
+        if (i >= docs.length) return Promise.resolve();
+        var x = docs[i++], d = byId[x.dossier_id] || {}, p = d.profiles || {};
+        var dir = propre((d.numero || "") + " - " + (p.full_name || "")), ext = (String(x.file_name || x.file_path).match(/\.[a-z0-9]{2,5}$/i) || [""])[0];
+        var nom = propre(x.doc_type) + " - " + propre(String(x.file_name || "document").replace(/\.[a-z0-9]{2,5}$/i, "")) + ext, k = dir + "/" + nom, n = 2;
+        while (used[k]) { k = dir + "/" + nom.replace(ext, "") + " (" + (n++) + ")" + ext; } used[k] = 1;
+        return sb.storage.from("documents").download(x.file_path).then(function(dl){
+          var ok = !dl.error && dl.data;
+          if (ok) zip.file(k, dl.data); else echecs++;
+          lignes.push([d.numero, p.full_name, x.doc_type, k, DOC_ST[x.status] || x.status, (x.uploaded_at || "").slice(0, 10), Math.round((x.size_bytes || 0) / 1024), ok ? "oui" : "non (fichier introuvable)"]);
+        }, function(){ echecs++; }).then(function(){ faits++; btn.textContent = "Documents " + faits + "/" + docs.length + "…"; return suivant(); });
+      }
+      return Promise.all([suivant(), suivant(), suivant(), suivant()]).then(function(){
+        var csv = "\ufeff" + lignes.map(function(l){ return l.map(function(v){ v = String(v == null ? "" : v); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";"); }).join("\r\n");
+        zip.file("Liste des documents.csv", csv);
+        btn.textContent = "Création du fichier…";
+        return zip.generateAsync({ type: "blob", compression: "STORE" });
+      }).then(function(blob){
+        var a = document.createElement("a"), nomZip = rows.length === 1 ? "documents-" + propre(rows[0].numero + " " + ((rows[0].profiles || {}).full_name || "")).replace(/ /g, "-") : "educassure-documents-" + new Date().toISOString().slice(0, 10);
+        a.href = URL.createObjectURL(blob); a.download = nomZip + ".zip";
+        document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+        fin((docs.length - echecs) + " document" + (docs.length - echecs > 1 ? "s" : "") + " téléchargé" + (docs.length - echecs > 1 ? "s" : "") + "." + (echecs ? " " + echecs + " fichier(s) introuvable(s) : voir la liste dans le ZIP." : ""), true);
+      });
+    }).catch(function(e){ fin(e && e.message === "zip" ? "Le module de compression n'a pas pu se charger. Vérifiez la connexion internet et réessayez." : errFr(e), false); });
   }
   function render(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === S.tab); });
@@ -108,7 +155,7 @@ window.addEventListener("DOMContentLoaded", function(){
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
       '<button class="a-stat warn'+(S.filter.todo?' on':'')+'" data-todo="1"><b>'+totalTodo+'</b><span>Documents à vérifier</span></button>' +
       '<button class="a-stat warn'+(S.filter.pay?' on':'')+'" data-pay="1"><b>'+totalPay+'</b><span>Paiements à confirmer</span></button>' + counts + '</div>' +
-      '<div class="a-bar"><input id="q" type="search" placeholder="Rechercher : nom, n° de dossier, téléphone, e-mail…" value="'+esc(S.filter.q)+'"><button class="btn btn-line" id="reload">'+svg("arrow",16)+'Actualiser</button><button class="btn btn-line" id="export" title="Sauvegarde de tous les dossiers dans un fichier Excel">'+svg("doc",16)+'Exporter (Excel)</button></div>' +
+      '<div class="a-bar"><input id="q" type="search" placeholder="Rechercher : nom, n° de dossier, téléphone, e-mail…" value="'+esc(S.filter.q)+'"><button class="btn btn-line" id="reload">'+svg("arrow",16)+'Actualiser</button><button class="btn btn-line" id="export" title="Sauvegarde de tous les dossiers dans un fichier Excel">'+svg("doc",16)+'Exporter (Excel)</button><button class="btn btn-line" id="zipAll" title="Télécharge les documents des dossiers affichés, rangés par étudiant">'+svg("doc",16)+'Documents (ZIP)</button></div>' +
       '<div class="a-list" id="list"></div>';
     body.querySelectorAll("[data-step]").forEach(function(b){ b.onclick = function(){ S.filter.step = b.dataset.step; S.filter.todo = false; S.filter.pay = false; render(); }; });
     body.querySelector("[data-todo]").onclick = function(){ S.filter.todo = !S.filter.todo; S.filter.pay = false; S.filter.step = ""; render(); };
@@ -116,11 +163,17 @@ window.addEventListener("DOMContentLoaded", function(){
     var q = document.getElementById("q"); q.oninput = function(){ S.filter.q = q.value; list(); };
     document.getElementById("reload").onclick = function(){ loadAll().then(render); };
     document.getElementById("export").onclick = function(){ exportDossiers(this); };
+    document.getElementById("zipAll").onclick = function(){
+      var rows = visibleRows(), btn = this;
+      if (!rows.length) return;
+      var filtre = rows.length < S.dossiers.length;
+      ASK({ titre: "Télécharger les documents ?", texte: "Les documents de " + rows.length + " dossier" + (rows.length > 1 ? "s" : "") + (filtre ? " (ceux affichés avec votre recherche ou votre filtre)" : "") + " seront rangés dans un fichier ZIP, avec un dossier par étudiant et une liste récapitulative. Cela peut prendre quelques minutes si les documents sont nombreux.", ok: "Télécharger" }).then(function(a){ if (a.ok) zipDocs(btn, rows); });
+    };
     list();
   }
-  function list(){
+  function visibleRows(){
     var q = S.filter.q.trim().toLowerCase();
-    var rows = S.dossiers.filter(function(d){
+    return S.dossiers.filter(function(d){
       if (S.filter.step !== "" && String(d.step_id) !== String(S.filter.step)) return false;
       if (S.filter.todo && !todoCount(d.id)) return false;
       if (S.filter.pay && !S.pays.some(function(x){ return x.dossier_id === d.id && x.status === "declare"; })) return false;
@@ -128,6 +181,9 @@ window.addEventListener("DOMContentLoaded", function(){
       var p = d.profiles;
       return [d.numero, p.full_name, p.phone, p.email, d.destination, p.partner_code].join(" ").toLowerCase().indexOf(q) > -1;
     });
+  }
+  function list(){
+    var rows = visibleRows();
     var el = document.getElementById("list");
     if (!rows.length) { el.innerHTML = '<div class="p-empty">Aucun dossier ne correspond.</div>'; return; }
     el.innerHTML = rows.map(function(d){
@@ -261,6 +317,7 @@ window.addEventListener("DOMContentLoaded", function(){
 
       // Onglet Documents
       var vDocs = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">'+docs.length+' document'+(docs.length>1?'s':'')+'</h3>' +
+          (docs.length ? '<button class="btn btn-line sm" id="zipOne">'+svg("doc",16)+'Tout télécharger (ZIP)</button>' : '') +
           '<span class="p-muted">'+(nTodo ? nTodo+' à vérifier · ' : '')+(nRedo ? nRedo+' à refaire chez le client' : 'Aucun en attente chez le client')+'</span></div>' +
         (docs.length ? docs.map(function(x){
           return '<div class="ad-doc"><span class="fi">'+svg("doc",18)+'</span>' +
@@ -321,6 +378,7 @@ window.addEventListener("DOMContentLoaded", function(){
           });
         });
       }
+      var zo = body.querySelector("#zipOne"); if (zo) zo.onclick = function(){ zipDocs(zo, [d]); };
       body.querySelectorAll("[data-open]").forEach(function(b){ b.onclick = function(){ sb.storage.from("documents").createSignedUrl(b.dataset.open, 300).then(function(r){ if (!r.error) window.open(r.data.signedUrl, "_blank", "noopener"); }); }; });
       body.querySelectorAll("[data-ok]").forEach(function(b){ b.onclick = function(){ setDoc(b.dataset.ok, "valide", "", id); }; });
       body.querySelectorAll("[data-redo]").forEach(function(b){ b.onclick = function(){
