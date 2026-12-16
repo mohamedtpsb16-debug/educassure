@@ -61,7 +61,7 @@ window.EA_CONFIG = {
     "Diplômes et attestations",
     "Relevés de notes"
   ],
-  // Documents utiles mais pas obligatoires pour soumettre le dossier
+  // Documents à fournir ensuite : pas nécessaires pour soumettre le dossier, mais demandés pour la suite
   documentsFacultatifs: [
     "CV",
     "Lettre de motivation",

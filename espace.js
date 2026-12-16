@@ -348,8 +348,8 @@ window.addEventListener("DOMContentLoaded", function(){
         '<p class="p-muted cs-small">PDF, JPG ou PNG · 3 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p></section>' +
       (ds.redo.length ? '<div class="p-alert err">'+svg("info",18)+'<span>À refaire : <b>'+ds.redo.map(esc).join(", ")+'</b>. Le motif est indiqué sous le document.</span></div>' : '') +
       '<div id="upMsg"></div>' + submitBox +
-      '<section class="cs-card cs-list"><h3 class="cs-lh">Obligatoires</h3>'+REQ.map(row).join("")+'</section>' +
-      '<section class="cs-card cs-list"><h3 class="cs-lh">Facultatifs · ils renforcent votre dossier</h3>'+opt.map(row).join("")+'</section>';
+      '<section class="cs-card cs-list"><h3 class="cs-lh">À fournir maintenant · pour soumettre le dossier</h3>'+REQ.map(row).join("")+'</section>' +
+      '<section class="cs-card cs-list"><h3 class="cs-lh">À fournir ensuite · pour la suite de votre dossier</h3><p class="p-muted cs-small">Ils ne bloquent pas la soumission, mais votre conseiller en aura besoin pour la suite de la procédure : déposez-les dès que vous les avez.</p>'+opt.map(row).join("")+'</section>';
   }
 
   function payKind(title){
