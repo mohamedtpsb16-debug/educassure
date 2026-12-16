@@ -90,3 +90,29 @@
   }
   window.EA_PROFIL = { sections: sections, completion: completion };
 })();
+
+/* Fenêtre de confirmation intégrée au site (remplace confirm/prompt, bloqués par certains navigateurs).
+   EA_ASK({ titre, texte, champ: { valeur, aide, suggestions:[…] }, ok, danger }) → Promise<{ ok, valeur }> */
+(function(){
+  function esc(t){ return String(t == null ? "" : t).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  window.EA_ASK = function(o){
+    return new Promise(function(res){
+      var w = document.createElement("div"); w.className = "ea-ask"; w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true");
+      var f = o.champ;
+      w.innerHTML = '<div class="ea-ask-box"><h3>' + esc(o.titre) + '</h3>' + (o.texte ? '<p>' + esc(o.texte) + '</p>' : '') +
+        (f ? (f.suggestions ? '<div class="ea-ask-sug">' + f.suggestions.map(function(s){ return '<button type="button">' + esc(s) + '</button>'; }).join("") + '</div>' : '') +
+          '<label>' + esc(f.aide || "") + '<textarea rows="3" maxlength="500">' + esc(f.valeur || "") + '</textarea></label>' : '') +
+        '<div class="ea-ask-act"><button type="button" class="btn btn-line" data-no>Annuler</button><button type="button" class="btn ' + (o.danger ? 'btn-danger' : 'btn-t') + '" data-yes>' + esc(o.ok || "Confirmer") + '</button></div></div>';
+      document.body.appendChild(w);
+      var ta = w.querySelector("textarea");
+      w.querySelectorAll(".ea-ask-sug button").forEach(function(b){ b.onclick = function(){ ta.value = b.textContent; ta.focus(); }; });
+      function close(ok){ var v = ta ? ta.value.trim() : ""; w.remove(); document.removeEventListener("keydown", key); res({ ok: ok, valeur: v }); }
+      function key(e){ if (e.key === "Escape") close(false); }
+      document.addEventListener("keydown", key);
+      w.querySelector("[data-no]").onclick = function(){ close(false); };
+      w.querySelector("[data-yes]").onclick = function(){ close(true); };
+      w.addEventListener("click", function(e){ if (e.target === w) close(false); });
+      setTimeout(function(){ (ta || w.querySelector("[data-yes]")).focus(); }, 30);
+    });
+  };
+})();

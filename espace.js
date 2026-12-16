@@ -428,11 +428,12 @@ window.addEventListener("DOMContentLoaded", function(){
     root.querySelectorAll("[data-del]").forEach(function(b){ b.addEventListener("click", function(){ del(b); }); });
     var bs = document.getElementById("btnSubmit");
     if (bs) bs.addEventListener("click", function(){
-      if (!confirm("Soumettre votre dossier à Educ'Assure ? Vous recevrez ensuite par e-mail les consignes de paiement.")) return;
+      ask({ titre: "Soumettre votre dossier ?", texte: "Vous recevrez ensuite par e-mail les consignes de paiement.", ok: "Soumettre" }).then(function(a){ if (!a.ok) return;
       busy(bs, true, "Envoi…");
       sb.rpc("submit_dossier").then(function(r){
         if (r.error) { busy(bs,false); document.getElementById("upMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
         VIEW = "pay"; refresh(alertBox("ok", "Votre dossier a bien été soumis. Les consignes de paiement sont ci-dessous et vous ont aussi été envoyées par e-mail."));
+      });
       });
     });
     root.querySelectorAll(".fPay").forEach(function(fp){ fp.addEventListener("submit", function(e){
@@ -493,6 +494,12 @@ window.addEventListener("DOMContentLoaded", function(){
       if (r.error) throw r.error;
       return sb.from("documents").insert({ dossier_id: state.dossier.id, student_id: state.profile.id, doc_type: t, file_path: path, file_name: f.name, size_bytes: f.size }).then(function(r2){
         if (r2.error) { sb.storage.from("documents").remove([path]); throw r2.error; }
+        // La nouvelle version remplace l'ancienne « à refaire » du même document
+        var old = state.docs.filter(function(x){ return x.doc_type === t && x.status === "a_refaire"; });
+        if (!old.length) return;
+        return sb.from("documents").delete().in("id", old.map(function(x){ return x.id; })).then(function(){
+          return sb.storage.from("documents").remove(old.map(function(x){ return x.file_path; }));
+        });
       });
     }).then(function(){ return refresh(alertBox("ok", "« "+esc(f.name)+" » a bien été envoyé. Notre équipe va le vérifier.")); })
       .catch(function(e){ msg.innerHTML = alertBox("err", errFr(e)); lab.classList.remove("loading"); });
@@ -503,8 +510,11 @@ window.addEventListener("DOMContentLoaded", function(){
       window.open(r.data.signedUrl, "_blank", "noopener");
     });
   }
+  function ask(o){ return window.EA_ASK ? window.EA_ASK(o) : Promise.resolve({ ok: confirm(o.titre) }); }
   function del(b){
-    if (!confirm("Supprimer ce document ?")) return;
+    ask({ titre: "Supprimer ce document ?", ok: "Supprimer", danger: true }).then(function(a){ if (a.ok) delNow(b); });
+  }
+  function delNow(b){
     sb.from("documents").delete().eq("id", b.dataset.del).then(function(r){
       if (r.error) throw r.error;
       return sb.storage.from("documents").remove([b.dataset.path]);

@@ -169,8 +169,14 @@ window.addEventListener("DOMContentLoaded", function(){
       (rows || '<p class="p-muted">Le client n\'a pas encore rempli son profil.</p>') +
       (!c.done && rows ? '<p class="p-muted" style="font-size:.85rem;margin-top:10px">Manquant : '+c.missing.map(esc).join(", ")+'</p>' : '') + '</section>';
   }
+  var DT = { id: null, tab: "suivi" };
+  var TYPE_NOM = { etudes: "Études à l'étranger", bourse: "Bourse gouvernementale", travail: "Contrat de travail", visa: "Assistance visa" };
+  var ASK = function(o){ return window.EA_ASK ? window.EA_ASK(o) : Promise.resolve({ ok: confirm(o.titre), valeur: "" }); };
+  function initials(n){ return String(n || "?").trim().split(/\s+/).map(function(w){ return w.charAt(0); }).join("").slice(0, 2).toUpperCase(); }
+
   function detail(id, notice){
     var d = S.dossiers.filter(function(x){ return x.id === id; })[0]; if (!d) return;
+    if (DT.id !== id) { DT.id = id; DT.tab = "suivi"; }
     var p = d.profiles, body = document.getElementById("aBody");
     body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement du dossier…</div>';
     Promise.all([
@@ -181,100 +187,160 @@ window.addEventListener("DOMContentLoaded", function(){
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
       var docs = r[0].data, evs = r[1].data, notes = r[2].data, pays = r[3].data;
-      var bourse = d.type_projet === "bourse";
+      var tp = d.type_projet || "etudes", bourse = tp === "bourse";
       var presets = bourse ? [["Frais d'accompagnement (3 programmes)", S.fees.frais_bourse_accomp || 200000]] :
         [["Frais de procédure – 1re tranche",""],["Frais de procédure – 2e tranche",""],["Frais de procédure – 3e tranche",""],["Frais de procédure – solde",""]];
       var wa = waNum(p.phone);
-      body.innerHTML = (notice||"") +
-        '<button class="p-link" id="back" style="margin-bottom:14px">← Retour à la liste</button>' +
-        '<div class="a-detail">' +
-          '<section class="p-card"><span class="eyebrow">Dossier '+esc(d.numero)+'</span><h2 style="margin:6px 0 14px">'+esc(p.full_name)+'</h2>' +
-            '<ul class="a-info"><li><small>Téléphone</small>'+esc(p.phone)+(wa?' <a class="p-link" target="_blank" rel="noopener" href="https://wa.me/'+wa+'">WhatsApp →</a>':'')+'</li><li><small>E-mail</small>'+esc(p.email)+'</li>' +
-            '<li><small>Inscrit le</small>'+fdate(p.created_at)+'</li><li><small>Code partenaire</small>'+esc(p.partner_code || "—")+'</li>' +
-            '<li><small>Soumission</small>'+(d.submitted_at ? 'Soumis le '+fdate(d.submitted_at, true) : 'Pas encore soumis')+'</li></ul>' +
-            '<div class="a-pay"><div class="a-pay-h"><b>Paiements</b><span class="p-badge none">'+({bourse:'Bourse gouvernementale',travail:'Contrat de travail',visa:'Assistance visa'}[d.type_projet]||'Études')+'</span></div>' +
-              (pays.length ? pays.map(function(x){
-                return '<div class="a-payline"><div><b>'+esc(x.libelle)+'</b> · '+fcfa(x.montant)+'<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at):'')+'</small></div>' +
-                  '<span class="p-badge '+PAY[x.status][0]+'">'+PAY[x.status][1]+'</span>' +
-                  ((x.status === "en_attente" || x.status === "declare") ? '<div class="a-doc-act"><button class="btn btn-t sm" data-payok="'+x.id+'">Confirmer reçu</button>' +
-                    (x.status === "en_attente" ? '<button class="btn btn-line sm" data-payre="'+x.id+'">Renvoyer les consignes</button>' : '') +
-                    '<button class="btn btn-line sm" data-paycx="'+x.id+'">Annuler</button></div>' : '') + '</div>';
-              }).join("") : '<p class="p-muted">Aucun paiement pour l\'instant. La première demande part automatiquement à la soumission du dossier.</p>') +
-              '<form id="fPayReq" class="a-payreq"><input name="lib" list="payPresets" placeholder="Objet du paiement" required>' +
-                '<datalist id="payPresets">'+presets.map(function(x){ return '<option value="'+esc(x[0])+'">'; }).join("")+'</datalist>' +
-                '<input name="mt" type="number" min="500" step="500" placeholder="Montant (FCFA)" required><button class="btn btn-o sm" type="submit">Demander ce paiement</button></form>' +
-            '</div>' +
-            '<form id="fD" class="p-form" style="margin-top:20px">' +
-              tplSelect(d) +
-              '<label>Étape du dossier<select name="step">'+S.steps.filter(function(s){ return !s.types || s.types.indexOf(d.type_projet || "etudes") > -1 || s.id === d.step_id; }).map(function(s, i){ return '<option value="'+s.id+'"'+(s.id===d.step_id?' selected':'')+'>'+(i+1)+'. '+esc(s.label)+'</option>'; }).join("")+'</select></label>' +
-              '<label>Type de projet<select name="type"><option value="etudes"'+(d.type_projet==="etudes"?' selected':'')+'>Études à l\'étranger</option><option value="bourse"'+(bourse?' selected':'')+'>Bourse gouvernementale</option><option value="travail"'+(d.type_projet==="travail"?' selected':'')+'>Contrat de travail</option><option value="visa"'+(d.type_projet==="visa"?' selected':'')+'>Assistance visa</option></select></label>' +
+      var steps = S.steps.filter(function(s){ return !s.types || s.types.indexOf(tp) > -1 || s.id === d.step_id; });
+      var ci = 0; steps.forEach(function(s, i){ if (s.id === d.step_id) ci = i; });
+      var last = ci === steps.length - 1, next = steps[ci + 1];
+      var nTodo = docs.filter(function(x){ return x.status === "recu"; }).length;
+      var nRedo = docs.filter(function(x){ return x.status === "a_refaire"; }).length;
+      var pDecl = pays.filter(function(x){ return x.status === "declare"; }).length;
+      var pWait = pays.filter(function(x){ return x.status === "en_attente"; }).length;
+      var paid = pays.filter(function(x){ return x.status === "confirme"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+      var due = pays.filter(function(x){ return x.status === "en_attente" || x.status === "declare"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+      var pc = window.EA_PROFIL ? window.EA_PROFIL.completion(p.details, tp) : { pct: 0, done: false };
+
+      // En-tête du dossier
+      var head = '<section class="ad-head">' +
+        '<div class="ad-id"><span class="ad-av">'+esc(initials(p.full_name))+'</span><div><h2>'+esc(p.full_name)+'</h2>' +
+          '<p>'+esc(d.numero)+' · '+esc(TYPE_NOM[tp])+(d.destination ? ' · '+esc(d.destination) : '')+(d.programme ? ' · '+esc(d.programme) : '')+'</p></div></div>' +
+        '<div class="ad-contact">' +
+          (p.phone ? '<a href="tel:'+esc(String(p.phone).replace(/\s/g,""))+'">'+svg("phone",16)+esc(p.phone)+'</a>' : '') +
+          (wa ? '<a target="_blank" rel="noopener" href="https://wa.me/'+wa+'">'+svg("wa",16)+'WhatsApp</a>' : '') +
+          (p.email ? '<a href="mailto:'+esc(p.email)+'">'+svg("mail",16)+esc(p.email)+'</a>' : '') +
+        '</div>' +
+        '<div class="ad-flags">' +
+          (d.submitted_at ? '<span class="p-badge ok">Soumis le '+fdate(d.submitted_at)+'</span>' : '<span class="p-badge none">Non soumis</span>') +
+          (nTodo ? '<span class="p-badge wait">'+nTodo+' document'+(nTodo>1?'s':'')+' à vérifier</span>' : '') +
+          (pDecl ? '<span class="p-badge redo">Paiement à confirmer</span>' : '') +
+          '<span class="p-badge none">Inscrit le '+fdate(p.created_at)+'</span>' +
+          (p.partner_code ? '<span class="p-badge none">Partenaire '+esc(p.partner_code)+'</span>' : '') +
+        '</div>' +
+        '<div class="ad-prog"><div class="cs-segs" style="grid-template-columns:repeat('+steps.length+',minmax(0,1fr))">' +
+          steps.map(function(s, i){ return '<i class="'+(i < ci || last ? "d" : i === ci ? "c" : "")+'" title="'+esc(s.label)+'"></i>'; }).join("") + '</div>' +
+          '<p>Étape <b>'+(ci+1)+'</b> sur '+steps.length+' · <b>'+esc(steps[ci] ? steps[ci].label : "")+'</b>'+(next ? '<span> · ensuite : '+esc(next.label)+'</span>' : '')+'</p></div>' +
+      '</section>';
+
+      var TABS = [["suivi","Suivi",0],["docs","Documents",nTodo],["pay","Paiements",pDecl],["profil","Profil",pc.done ? 0 : pc.pct+" %"],["notes","Notes",notes.length]];
+      var tabs = '<nav class="ad-tabs" aria-label="Dossier">' + TABS.map(function(t){ return '<button data-dt="'+t[0]+'" class="'+(DT.tab===t[0]?'on':'')+'">'+t[1]+(t[2] ? '<i>'+t[2]+'</i>' : '')+'</button>'; }).join("") + '</nav>';
+
+      // Onglet Suivi : mise à jour + historique
+      var vSuivi = '<div class="ad-grid"><section class="p-card"><h3 class="ad-h">Mettre à jour le dossier</h3>' +
+          '<form id="fD" class="p-form">' + tplSelect(d) +
+            '<label>Étape du dossier<select name="step">'+steps.map(function(s, i){ return '<option value="'+s.id+'"'+(s.id===d.step_id?' selected':'')+'>'+(i+1)+'. '+esc(s.label)+'</option>'; }).join("")+'</select></label>' +
+            '<label>Message au client <small>visible dans son espace et envoyé par e-mail</small><textarea name="message" rows="4" placeholder="Choisissez un message type ou écrivez le vôtre."></textarea></label>' +
+            '<details class="ad-more"><summary>Modifier le projet (type, destination, programme)</summary>' +
+              '<label>Type de projet<select name="type">'+["etudes","bourse","travail","visa"].map(function(k){ return '<option value="'+k+'"'+(tp===k?' selected':'')+'>'+TYPE_NOM[k]+'</option>'; }).join("")+'</select></label>' +
               '<div class="a-2"><label>Destination<input name="destination" value="'+esc(d.destination)+'"></label><label>Programme / établissement<input name="programme" value="'+esc(d.programme)+'"></label></div>' +
-              '<label>Message à l\'étudiant <small>facultatif : visible dans son espace et envoyé par e-mail</small><textarea name="message" rows="3" placeholder="Ex. : Votre candidature a été envoyée à l\'université. Réponse attendue sous 3 semaines."></textarea></label>' +
-              '<button class="btn btn-t" type="submit">Enregistrer la mise à jour</button></form>' +
-          '</section>' +
-          profilCard(p, d) +
-          '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Documents</span><h2>'+docs.length+' document'+(docs.length>1?'s':'')+'</h2></div></div>' +
-            (docs.length ? docs.map(function(x){
-              return '<div class="a-doc" data-id="'+x.id+'"><div class="p-file"><span class="fi">'+svg("doc",16)+'</span><div class="fn"><span><b>'+esc(x.doc_type)+'</b> · '+esc(x.file_name)+'</span><small>'+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+'</small>' +
-                (x.commentaire?'<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>':'')+'</div><span class="p-badge '+ST[x.status][0]+'">'+ST[x.status][1]+'</span></div>' +
-                '<div class="a-doc-act"><button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button><button class="btn btn-t sm" data-ok="'+x.id+'">Valider</button><button class="btn btn-o sm" data-redo="'+x.id+'">À refaire</button><button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Supprimer">'+svg("x",16)+'</button></div></div>';
-            }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') +
-          '</section>' +
-          '<section class="p-card"><span class="eyebrow">Notes internes</span><h2 style="margin:6px 0 4px">Visibles par l\'équipe uniquement</h2><p class="p-muted" style="font-size:.85rem">Aucun e-mail n\'est envoyé pour ces notes.</p>' +
-            '<form id="fN" class="a-note-f"><input name="n" placeholder="Ajouter une note (appel, rendez-vous, paiement, relance…)" required><button class="btn btn-t sm" type="submit">Ajouter</button></form>' +
-            '<ul class="a-notes">'+notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+'</small>'+esc(n.content)+'</li>'; }).join("")+'</ul>' +
-          '</section>' +
-          '<section class="p-card"><span class="eyebrow">Historique visible par l\'étudiant</span><ul class="p-hist" style="margin-top:12px">'+evs.map(function(e){ return '<li><span class="hd"></span><div><small>'+fdate(e.created_at,true)+'</small><b>'+esc(stepLabel(e.step_id) || "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>'; }).join("")+'</ul></section>' +
-        '</div>';
-      document.getElementById("back").onclick = function(){ loadAll().then(render); };
+            '</details>' +
+            '<button class="btn btn-t" type="submit">Enregistrer et prévenir le client</button></form></section>' +
+        '<section class="p-card"><h3 class="ad-h">Historique visible par le client</h3>' +
+          (evs.length ? '<ul class="p-hist">'+evs.map(function(e){ return '<li><span class="hd"></span><div><small>'+fdate(e.created_at,true)+'</small><b>'+esc(stepLabel(e.step_id) || "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>'; }).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') +
+        '</section></div>';
+
+      // Onglet Documents
+      var vDocs = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">'+docs.length+' document'+(docs.length>1?'s':'')+'</h3>' +
+          '<span class="p-muted">'+(nTodo ? nTodo+' à vérifier · ' : '')+(nRedo ? nRedo+' à refaire chez le client' : 'Aucun en attente chez le client')+'</span></div>' +
+        (docs.length ? docs.map(function(x){
+          return '<div class="ad-doc"><span class="fi">'+svg("doc",18)+'</span>' +
+            '<div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+ST[x.status][0]+'">'+ST[x.status][1]+'</span>' +
+              '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+'</small>' +
+              (x.commentaire && x.status === "a_refaire" ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
+            '<div class="ad-doc-a"><button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>' +
+              (x.status !== "valide" ? '<button class="btn btn-t sm" data-ok="'+x.id+'">Valider</button>' : '') +
+              (x.status !== "a_refaire" ? '<button class="btn btn-o sm" data-redo="'+x.id+'" data-type="'+esc(x.doc_type)+'">À refaire</button>' : '') +
+              '<button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" data-type="'+esc(x.doc_type)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button></div></div>';
+        }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>';
+
+      // Onglet Paiements
+      var vPay = '<div class="ad-kpis"><div><small>Payé</small><b>'+fcfa(paid)+'</b></div><div><small>En attente</small><b>'+fcfa(due)+'</b></div><div><small>Demandes</small><b>'+pays.filter(function(x){ return x.status !== "annule"; }).length+'</b></div></div>' +
+        '<section class="p-card"><h3 class="ad-h">Paiements</h3>' +
+        (pays.length ? pays.map(function(x){
+          return '<div class="ad-pay"><div class="ad-pay-t"><b>'+esc(x.libelle)+'</b><span class="p-badge '+PAY[x.status][0]+'">'+PAY[x.status][1]+'</span>' +
+            '<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at):'')+'</small></div>' +
+            '<b class="ad-pay-m">'+fcfa(x.montant)+'</b>' +
+            ((x.status === "en_attente" || x.status === "declare") ? '<div class="ad-pay-a"><button class="btn btn-t sm" data-payok="'+x.id+'">Confirmer reçu</button>' +
+              (x.status === "en_attente" ? '<button class="btn btn-line sm" data-payre="'+x.id+'">Renvoyer les consignes</button>' : '') +
+              '<button class="btn btn-line sm" data-paycx="'+x.id+'">Annuler</button></div>' : '') + '</div>';
+        }).join("") : '<p class="p-muted">Aucun paiement pour l\'instant. La première demande part automatiquement à la soumission du dossier.</p>') +
+        '</section><section class="p-card"><h3 class="ad-h">Demander un paiement</h3>' +
+          '<form id="fPayReq" class="a-payreq"><input name="lib" list="payPresets" placeholder="Objet du paiement" required>' +
+            '<datalist id="payPresets">'+presets.map(function(x){ return '<option value="'+esc(x[0])+'">'; }).join("")+'</datalist>' +
+            '<input name="mt" type="number" min="500" step="500" placeholder="Montant (FCFA)" required><button class="btn btn-o sm" type="submit">Envoyer la demande</button></form>' +
+          '<p class="p-muted" style="font-size:.85rem;margin:10px 0 0">Le client reçoit la demande et les consignes de paiement par e-mail.</p></section>';
+
+      var vProfil = profilCard(p, d);
+      var vNotes = '<section class="p-card"><h3 class="ad-h">Notes internes</h3><p class="p-muted" style="font-size:.85rem;margin:-4px 0 12px">Visibles par l\'équipe uniquement : le client ne les voit pas.</p>' +
+        '<form id="fN" class="a-note-f"><input name="n" placeholder="Ajouter une note (appel, rendez-vous, relance…)" required><button class="btn btn-t sm" type="submit">Ajouter</button></form>' +
+        (notes.length ? '<ul class="a-notes">'+notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+'</small>'+esc(n.content)+'</li>'; }).join("")+'</ul>' : '') + '</section>';
+
+      var V = { suivi: vSuivi, docs: vDocs, pay: vPay, profil: vProfil, notes: vNotes };
+      body.innerHTML = (notice||"") + '<button class="p-link" id="back" style="margin-bottom:12px">← Retour à la liste</button>' + head + tabs + '<div class="ad-body">' + (V[DT.tab] || vSuivi) + '</div>';
+
+      document.getElementById("back").onclick = function(){ DT.id = null; loadAll().then(render); };
+      body.querySelectorAll("[data-dt]").forEach(function(b){ b.onclick = function(){ DT.tab = b.dataset.dt; detail(id); }; });
+
       var f = document.getElementById("fD");
-      var tsel = document.getElementById("tplSel");
-      if (tsel) tsel.addEventListener("change", function(){
-        var m = (window.EA_MODELES || [])[+tsel.value]; if (!m) return;
-        var st = typeof m.s === "object" ? (d.type_projet === "visa" ? m.s.visa : m.s.autre) : m.s;
-        if (f.step.querySelector('option[value="'+st+'"]')) f.step.value = st;
-        f.message.value = m.m.replace(/\{prenom\}/g, prenomDe(p.full_name)).replace(/ ,/g, ",").replace(/\s+!/g, " !");
-        f.message.focus();
-      });
-      f.addEventListener("submit", function(e){
-        e.preventDefault();
-        var upd = { step_id: +f.step.value, type_projet: f.type.value, destination: f.destination.value.trim(), programme: f.programme.value.trim(), message: f.message.value.trim() };
-        sb.from("dossiers").update(upd).eq("id", id).then(function(r){
-          if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
-          Object.assign(d, upd);
-          detail(id, alertBox("ok","Dossier mis à jour. L'étudiant verra la nouvelle étape en se connectant."));
+      if (f) {
+        var tsel = document.getElementById("tplSel");
+        if (tsel) tsel.addEventListener("change", function(){
+          var m = (window.EA_MODELES || [])[+tsel.value]; if (!m) return;
+          var st = typeof m.s === "object" ? (tp === "visa" ? m.s.visa : m.s.autre) : m.s;
+          if (f.step.querySelector('option[value="'+st+'"]')) f.step.value = st;
+          f.message.value = m.m.replace(/\{prenom\}/g, prenomDe(p.full_name)).replace(/ ,/g, ",").replace(/\s+!/g, " !");
+          f.message.focus();
         });
-      });
+        f.addEventListener("submit", function(e){
+          e.preventDefault();
+          var upd = { step_id: +f.step.value, type_projet: f.type.value, destination: f.destination.value.trim(), programme: f.programme.value.trim(), message: f.message.value.trim() };
+          sb.from("dossiers").update(upd).eq("id", id).then(function(r){
+            if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
+            Object.assign(d, upd);
+            detail(id, alertBox("ok", upd.message ? "Dossier mis à jour. Le client a été prévenu par e-mail." : "Dossier mis à jour."));
+          });
+        });
+      }
       body.querySelectorAll("[data-open]").forEach(function(b){ b.onclick = function(){ sb.storage.from("documents").createSignedUrl(b.dataset.open, 300).then(function(r){ if (!r.error) window.open(r.data.signedUrl, "_blank", "noopener"); }); }; });
       body.querySelectorAll("[data-ok]").forEach(function(b){ b.onclick = function(){ setDoc(b.dataset.ok, "valide", "", id); }; });
       body.querySelectorAll("[data-redo]").forEach(function(b){ b.onclick = function(){
-        var c = prompt("Expliquez à l'étudiant ce qu'il doit corriger :", "Document illisible, merci de le scanner à nouveau.");
-        if (c !== null) setDoc(b.dataset.redo, "a_refaire", c, id);
+        ASK({ titre: "Document à refaire : " + b.dataset.type, texte: "Le client reçoit ce message par e-mail et le voit sous le document dans son espace.",
+          champ: { aide: "Ce qu'il doit corriger", valeur: "", suggestions: ["Document illisible : merci de le scanner à nouveau.", "Document incomplet : il manque des pages.", "Document expiré : merci d'envoyer une version valide.", "Ce n'est pas le bon document."] },
+          ok: "Envoyer au client" }).then(function(a){ if (a.ok) setDoc(b.dataset.redo, "a_refaire", a.valeur || "Merci de renvoyer ce document.", id); });
       }; });
       body.querySelectorAll("[data-rm]").forEach(function(b){ b.onclick = function(){
-        if (!confirm("Supprimer définitivement ce document du site ? (pensez à le télécharger avant si besoin)")) return;
-        sb.from("documents").delete().eq("id", b.dataset.rm).then(function(){ return sb.storage.from("documents").remove([b.dataset.path]); }).then(function(){ loadAll().then(function(){ detail(id, alertBox("ok","Document supprimé.")); }); });
+        ASK({ titre: "Supprimer ce document ?", texte: "Il sera effacé définitivement du site (pensez à le télécharger avant si besoin). Si vous écrivez un message, le client est prévenu par e-mail ; sinon, rien ne lui est envoyé.",
+          champ: { aide: "Message au client (facultatif)", valeur: "" }, ok: "Supprimer", danger: true }).then(function(a){
+          if (!a.ok) return;
+          sb.from("documents").delete().eq("id", b.dataset.rm).then(function(){ return sb.storage.from("documents").remove([b.dataset.path]); }).then(function(){
+            if (!a.valeur) return;
+            return sb.from("dossiers").update({ message: "Document supprimé (" + b.dataset.type + ") : " + a.valeur }).eq("id", id);
+          }).then(function(){ loadAll().then(function(){ detail(id, alertBox("ok", a.valeur ? "Document supprimé. Le client a été prévenu par e-mail." : "Document supprimé.")); }); });
+        });
       }; });
       function payCall(fn, args, ok){ return sb.rpc(fn, args).then(function(r){
         if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
         loadAll().then(function(){ detail(id, alertBox("ok", ok)); }); }); }
       body.querySelectorAll("[data-payok]").forEach(function(b){ b.onclick = function(){
-        if (!confirm("Confirmer que ce paiement a bien été reçu ? L'étudiant est prévenu par e-mail.")) return;
-        payCall("confirm_paiement", { p_id: b.dataset.payok }, "Paiement confirmé. L'étudiant a été prévenu par e-mail."); }; });
+        ASK({ titre: "Confirmer la réception du paiement ?", texte: "Le client est prévenu par e-mail.", ok: "Confirmer reçu" }).then(function(a){
+          if (a.ok) payCall("confirm_paiement", { p_id: b.dataset.payok }, "Paiement confirmé. Le client a été prévenu par e-mail."); }); }; });
       body.querySelectorAll("[data-payre]").forEach(function(b){ b.onclick = function(){
         payCall("resend_paiement", { p_id: b.dataset.payre }, "Consignes renvoyées par e-mail."); }; });
       body.querySelectorAll("[data-paycx]").forEach(function(b){ b.onclick = function(){
-        if (!confirm("Annuler cette demande de paiement ?")) return;
-        payCall("cancel_paiement", { p_id: b.dataset.paycx }, "Demande de paiement annulée."); }; });
+        ASK({ titre: "Annuler cette demande de paiement ?", ok: "Annuler la demande", danger: true }).then(function(a){
+          if (a.ok) payCall("cancel_paiement", { p_id: b.dataset.paycx }, "Demande de paiement annulée."); }); }; });
       var fpr = document.getElementById("fPayReq");
-      fpr.lib.addEventListener("change", function(){ presets.forEach(function(x){ if (x[0] === fpr.lib.value && x[1] && !fpr.mt.value) fpr.mt.value = x[1]; }); });
-      fpr.addEventListener("submit", function(e){
-        e.preventDefault();
-        if (!confirm("Envoyer à l'étudiant une demande de paiement « "+fpr.lib.value.trim()+" » de "+fcfa(+fpr.mt.value)+", avec les consignes, par e-mail ?")) return;
-        payCall("request_paiement", { d_id: id, lib: fpr.lib.value.trim(), mt: +fpr.mt.value }, "Demande de paiement envoyée par e-mail.");
-      });
+      if (fpr) {
+        fpr.lib.addEventListener("change", function(){ presets.forEach(function(x){ if (x[0] === fpr.lib.value && x[1] && !fpr.mt.value) fpr.mt.value = x[1]; }); });
+        fpr.addEventListener("submit", function(e){
+          e.preventDefault();
+          ASK({ titre: "Envoyer cette demande de paiement ?", texte: "« " + fpr.lib.value.trim() + " » : " + fcfa(+fpr.mt.value) + ". Le client la reçoit par e-mail avec les consignes.", ok: "Envoyer" }).then(function(a){
+            if (a.ok) payCall("request_paiement", { d_id: id, lib: fpr.lib.value.trim(), mt: +fpr.mt.value }, "Demande de paiement envoyée par e-mail."); });
+        });
+      }
       var fn = document.getElementById("fN");
-      fn.addEventListener("submit", function(e){
+      if (fn) fn.addEventListener("submit", function(e){
         e.preventDefault();
         sb.from("notes_internes").insert({ dossier_id: id, content: fn.n.value.trim() }).then(function(r){ if (!r.error) detail(id); });
       });
@@ -288,7 +354,7 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Réglages + journal des e-mails ---------- */
-  var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte" };
+  var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte", agence_document:"Agence : document renvoyé" };
   function settingsView(){
     var body = document.getElementById("aBody");
     body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement…</div>';
