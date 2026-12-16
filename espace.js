@@ -5,9 +5,15 @@ window.addEventListener("DOMContentLoaded", function(){
   var CFG = window.EA_CONFIG || {};
   var EN = (document.documentElement.lang || "fr").indexOf("en") === 0, SUF = EN ? "-en" : "";
   var WA = CFG.whatsapp || "22651634444";
-  var REQ = CFG.documentsObligatoires || CFG.documentsDemandes || [];
-  var OPT = CFG.documentsFacultatifs || ["Autre document"];
-  var DOCS = REQ.concat(OPT);
+  var REQ0 = CFG.documentsObligatoires || CFG.documentsDemandes || [];
+  var OPT0 = CFG.documentsFacultatifs || ["Autre document"];
+  var REQ = REQ0, OPT = OPT0, DOCS = REQ.concat(OPT);
+  // Documents demandés selon le type de dossier (l'assistance visa a sa propre liste)
+  function docsFor(type){
+    if (type === "visa") { REQ = CFG.documentsVisaObligatoires || ["Passeport", "Photo d'identité"]; OPT = CFG.documentsVisaFacultatifs || ["Autre document"]; }
+    else { REQ = REQ0; OPT = OPT0; }
+    DOCS = REQ.concat(OPT);
+  }
   var sb = window.EA_SB || supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
   var REDIRECT = location.href.split("#")[0].split("?")[0];
   var MAX = 3 * 1024 * 1024;
@@ -102,7 +108,7 @@ window.addEventListener("DOMContentLoaded", function(){
             '<div class="p-lab">Numéro WhatsApp <small>choisissez votre pays, l\'indicatif s\'ajoute automatiquement</small>'+phonePicker()+'</div>' +
             '<label>E-mail<input type="email" name="email" required autocomplete="email"></label>' +
             '<label>Mot de passe <small>8 caractères minimum</small><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>' +
-            '<label>Mon projet<select name="type_projet"><option value="etudes">Études à l\'étranger</option><option value="bourse">Bourse gouvernementale</option><option value="travail">Contrat de travail</option></select></label>' +
+            '<label>Mon projet<select name="type_projet"><option value="etudes">Études à l\'étranger</option><option value="bourse">Bourse gouvernementale</option><option value="travail">Contrat de travail</option><option value="visa">Assistance visa (visiteur, affaires…)</option></select></label>' +
             '<label>Destination souhaitée<select name="destination">'+destOptions()+'</select></label>' +
             '<label class="p-check"><input type="checkbox" required> <span>J\'accepte que mes informations soient utilisées pour le traitement de mon dossier (<a href="mentions-legales'+SUF+'.html" target="_blank">confidentialité</a>).</span></label>' +
             '<button class="btn btn-o" type="submit">Créer mon compte</button></form>'
@@ -115,6 +121,8 @@ window.addEventListener("DOMContentLoaded", function(){
     root.querySelectorAll(".p-tabs button").forEach(function(b){ b.addEventListener("click", function(){ authView(b.dataset.t); }); });
     var msg = document.getElementById("authMsg");
     var fL = document.getElementById("fLogin"), fS = document.getElementById("fSignup"), fF = document.getElementById("fForgot");
+    var pj = (location.search.match(/[?&]projet=(etudes|bourse|travail|visa)/) || [])[1];
+    if (fS && pj) fS.type_projet.value = pj;
     if (fL){
       document.getElementById("goForgot").addEventListener("click", function(){ authView("forgot"); });
       fL.addEventListener("submit", function(e){
@@ -193,7 +201,9 @@ window.addEventListener("DOMContentLoaded", function(){
         ]).then(function(r){
           for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
           if (!r[0].data) throw new Error("Votre dossier est en cours de création. Réessayez dans quelques secondes.");
-          state = { profile: pr.data || {}, dossier: r[0].data, steps: r[1].data, docs: r[2].data, events: r[3].data, settings: r[4].data || {}, pays: r[5].data || [] };
+          var tp = r[0].data.type_projet || "etudes";
+          docsFor(tp);
+          state = { profile: pr.data || {}, dossier: r[0].data, steps: (r[1].data || []).filter(function(s){ return !s.types || s.types.indexOf(tp) > -1; }), docs: r[2].data, events: r[3].data, settings: r[4].data || {}, pays: r[5].data || [] };
           return true;
         });
       });
@@ -203,7 +213,7 @@ window.addEventListener("DOMContentLoaded", function(){
   /* ---------- Nouvelle présentation : menu (ordinateur) + barre d'onglets (mobile) ---------- */
   var VIEW = "home";
   var PROF = window.EA_PROFIL;
-  var TYPE_LBL = { etudes: "Études à l'étranger", bourse: "Bourse gouvernementale", travail: "Contrat de travail" };
+  var TYPE_LBL = { etudes: "Études à l'étranger", bourse: "Bourse gouvernementale", travail: "Contrat de travail", visa: "Assistance visa" };
 
   function docState(){
     var byType = {}; state.docs.forEach(function(x){ (byType[x.doc_type] = byType[x.doc_type] || []).push(x); });
@@ -265,15 +275,16 @@ window.addEventListener("DOMContentLoaded", function(){
 
   function progress(){
     var steps = state.steps, d = state.dossier;
-    var cur = steps.filter(function(s){ return s.id === d.step_id; })[0] || steps[0], pos = cur.position;
-    var next = steps.filter(function(s){ return s.position === pos + 1; })[0];
-    var segs = steps.map(function(s){ return '<i class="'+(s.position < pos ? "d" : s.position === pos ? "c" : "")+'"></i>'; }).join("");
-    var list = steps.map(function(s){
-      var st = s.position < pos ? "done" : (s.position === pos ? "cur" : "todo");
-      return '<li class="'+st+'"><span class="sd">'+(st==="done"?svg("check",14):s.position)+'</span><div><b>'+esc(s.label)+'</b>'+(st==="cur"?'<small>'+esc(s.description)+'</small>':'')+'</div></li>';
+    var ci = 0; steps.forEach(function(s, i){ if (s.id === d.step_id) ci = i; });
+    var cur = steps[ci], pos = ci + 1, last = ci === steps.length - 1;
+    var next = steps[ci + 1];
+    var segs = '<div class="cs-segs" style="grid-template-columns:repeat('+steps.length+',minmax(0,1fr))">' + steps.map(function(s, i){ return '<i class="'+(i < ci || last ? "d" : i === ci ? "c" : "")+'"></i>'; }).join("") + '</div>';
+    var list = steps.map(function(s, i){
+      var st = i < ci || last ? "done" : (i === ci ? "cur" : "todo");
+      return '<li class="'+st+'"><span class="sd">'+(st==="done"?svg("check",14):(i+1))+'</span><div><b>'+esc(s.label)+'</b>'+(st==="cur"?'<small>'+esc(s.description)+'</small>':'')+'</div></li>';
     }).join("");
     return '<section class="cs-card"><div class="cs-h"><h2>Avancement du dossier</h2><span>Étape <b>'+pos+'</b> sur '+steps.length+'</span></div>' +
-      '<div class="cs-segs">'+segs+'</div>' +
+      segs +
       '<p class="cs-now"><b>'+esc(cur.label)+'</b>'+(next ? ' <span>· ensuite : '+esc(next.label)+'</span>' : '')+'</p>' +
       '<details class="cs-more"><summary>Voir toutes les étapes</summary><ol class="p-steps">'+list+'</ol></details></section>';
   }
@@ -504,7 +515,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function start(notice){
     root.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement de votre espace…</div>';
     sb.auth.getSession().then(function(r){
-      if (!r.data || !r.data.session) return authView(/inscription/.test(location.hash) ? "signup" : "login", notice);
+      if (!r.data || !r.data.session) return authView(/inscription/.test(location.hash) || /[?&]projet=/.test(location.search) ? "signup" : "login", notice);
       return refresh(notice).catch(function(e){ root.innerHTML = '<div class="p-card p-narrow">'+alertBox("err", errFr(e))+'<button class="btn btn-line" id="retry">Réessayer</button></div>'; document.getElementById("retry").onclick = function(){ start(); }; });
     });
   }

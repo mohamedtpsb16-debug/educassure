@@ -68,6 +68,20 @@ window.EA_CONFIG = {
     "Preuve de capacité financière (compte bloqué, relevé bancaire, attestation de prise en charge…)",
     "Autre document"
   ],
+  // Assistance visa (visiteur, affaires…) : documents demandés
+  documentsVisaObligatoires: [
+    "Passeport",
+    "Photo d'identité"
+  ],
+  documentsVisaFacultatifs: [
+    "Lettre d'invitation",
+    "Relevés bancaires (3 à 6 derniers mois)",
+    "Attestation de travail, de scolarité ou registre de commerce",
+    "Réservations (billet d'avion, hôtel)",
+    "Assurance voyage",
+    "Ancien visa ou passeport",
+    "Autre document"
+  ],
   // Connexion à la base (ne pas modifier)
   supabaseUrl: "https://yxppsjymplvexqukhhac.supabase.co",
   supabaseKey: "sb_publishable_eNNNBBjJmIDlaIrzMaW3jw_fSu8W9lm",

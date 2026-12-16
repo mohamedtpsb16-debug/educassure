@@ -61,7 +61,24 @@
     { k: "remarques", l: "Autre chose à nous dire ?", type: "textarea", ph: "Précisions sur votre projet, contraintes, questions…" }
   ]};
 
+  var VOYAGE = { t: "Projet de voyage", f: [
+    { k: "type_visa", l: "Type de visa", type: "select", o: ["Visite familiale ou privée", "Tourisme", "Affaires", "Conférence ou événement", "Soins médicaux", "Transit", "Autre"], req: 1 },
+    { k: "pays_voyage", l: "Pays à visiter", req: 1, ph: "Ex. : France, Canada, Émirats arabes unis" },
+    { k: "motif", l: "Motif du voyage", req: 1, ph: "Ex. : mariage d'un proche, salon professionnel" },
+    { k: "date_depart", l: "Date de départ prévue", type: "date", req: 1 },
+    { k: "duree", l: "Durée du séjour", type: "select", o: ["Moins d'une semaine", "1 à 2 semaines", "2 à 4 semaines", "1 à 3 mois", "Plus de 3 mois"], req: 1 },
+    { k: "hebergement", l: "Hébergement sur place", type: "select", o: ["Chez un proche (invitation)", "Hôtel", "Pris en charge par l'organisateur", "Je ne sais pas encore"], req: 1 }
+  ]};
+  var SITU = { t: "Situation et financement", f: [
+    { k: "activite", l: "Profession ou activité", req: 1, ph: "Ex. : commerçant, enseignant, étudiant" },
+    { k: "employeur", l: "Employeur ou entreprise", ph: "Si vous travaillez" },
+    { k: "financement", l: "Qui finance le voyage ?", type: "select", o: ["Moi-même", "La personne qui m'invite", "Mon employeur", "Un proche", "Autre"], req: 1 },
+    { k: "voyages", l: "Avez-vous déjà voyagé hors d'Afrique de l'Ouest ?", type: "select", o: ["Non", "Oui, avec un visa", "Oui, sans visa"], req: 1 },
+    { k: "refus", l: "Avez-vous déjà eu un refus de visa ?", type: "select", o: ["Non", "Oui"], req: 1, h: "Ce n'est pas bloquant : cela nous aide à mieux préparer le dossier." }
+  ]};
+
   function sections(type){
+    if (type === "visa") return [PERSO, PASS, VOYAGE, SITU, URG, FIN];
     if (type === "travail") return [PERSO, PASS, PRO, LANG, DISPO, URG, FIN];
     return [PERSO, PASS, ECOLE, projet(type === "bourse"), URG, FIN];
   }
