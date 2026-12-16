@@ -1,10 +1,14 @@
 # Visite technique quotidienne de la base Supabase pour éviter la mise en pause
 # automatique de l'offre gratuite (pause après 7 jours sans activité).
+# Le 1er de chaque mois, la tâche enregistre aussi une petite trace dans le dépôt :
+# GitHub désactive les tâches planifiées d'un dépôt public resté 60 jours sans activité.
 name: Garder Supabase actif
 on:
   schedule:
     - cron: "17 6 * * *"   # tous les jours vers 6 h 17 (heure de Ouagadougou)
   workflow_dispatch: {}     # bouton « Run workflow » pour lancer à la main
+permissions:
+  contents: write
 jobs:
   visite:
     runs-on: ubuntu-latest
@@ -16,3 +20,16 @@ jobs:
             -H "apikey: sb_publishable_eNNNBBjJmIDlaIrzMaW3jw_fSu8W9lm")
           echo "Réponse Supabase : $code"
           test "$code" = "200"
+      - name: Trace mensuelle (garde la tâche active)
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.event.schedule, '17 6') && format('{0}', github.run_attempt) == '1'
+        run: |
+          if [ "$(date -u +%d)" != "01" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then echo "Pas le 1er du mois : rien à faire."; exit 0; fi
+          git clone --depth 1 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" depot
+          cd depot
+          mkdir -p .github
+          date -u +"Dernière visite technique : %Y-%m-%d" > .github/derniere-visite.txt
+          git config user.name "Visite technique"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/derniere-visite.txt
+          git commit -m "Visite technique mensuelle" || exit 0
+          git push
