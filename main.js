@@ -32,6 +32,55 @@
     bar.querySelector("button").addEventListener("click", function(){ bar.remove(); try { sessionStorage.setItem("annonceFermee","1"); } catch(e) {} });
   }
 
+  // ---- Annonces publiées depuis l'espace agence (bandeau, accueil, page Actualités) ----
+  var CAT = { nouveaute:["Nouveauté","News"], candidatures:["Candidatures ouvertes","Applications open"], rentree:["Rentrée","Intake"], bourse:["Bourse","Scholarship"], recrutement:["Recrutement","Recruitment"], evenement:["Événement","Event"], formation:["Formation","Course"] };
+  function annLink(l){ if (!l) return ""; if (/^https?:\/\//i.test(l)) return l; return EN ? l.replace(/^([\w-]+)\.html/, "$1-en.html") : l; }
+  function annDate(d){ try { return new Date(d).toLocaleDateString(EN ? "en-GB" : "fr-FR", { day:"numeric", month:"long", year:"numeric" }); } catch(e){ return ""; } }
+  function annCard(a, short){
+    var t = (EN && a.titre_en) || a.titre, x = (EN && a.texte_en) || a.texte, c = CAT[a.categorie] || CAT.nouveaute, l = annLink(a.lien);
+    return '<article class="news-card'+(short?' short':'')+'"><div class="news-top"><span class="news-cat c-'+esc(a.categorie)+'">'+esc(c[EN?1:0])+'</span>' +
+      (a.fin ? '<span class="news-fin">'+(EN ? "Until " : "Jusqu'au ")+esc(annDate(a.fin))+'</span>' : '') + '</div>' +
+      '<h3>'+esc(t)+'</h3>'+(x ? '<p>'+esc(x)+'</p>' : '') +
+      '<div class="news-foot"><small>'+esc(annDate(a.created_at))+'</small>' +
+      (l ? '<a href="'+esc(l)+'"'+(/^https?:/i.test(l) ? ' target="_blank" rel="noopener"' : '')+'>'+esc(EN ? "Learn more" : (a.lien_label || "En savoir plus"))+' →</a>' : '') + '</div></article>';
+  }
+  function loadAnn(){
+    try { var c = JSON.parse(sessionStorage.getItem("ea_ann") || "null"); if (c && Date.now() - c.t < 300000) return Promise.resolve(c.d); } catch(e) {}
+    if (!CFG.supabaseUrl || !window.fetch) return Promise.resolve([]);
+    return fetch(CFG.supabaseUrl + "/rest/v1/annonces?select=id,titre,texte,titre_en,texte_en,categorie,lien,lien_label,fin,en_avant,created_at&order=en_avant.desc,created_at.desc&limit=30",
+      { headers: { apikey: CFG.supabaseKey, Authorization: "Bearer " + CFG.supabaseKey } })
+      .then(function(r){ return r.ok ? r.json() : []; })
+      .then(function(d){ try { sessionStorage.setItem("ea_ann", JSON.stringify({ t: Date.now(), d: d })); } catch(e) {} return d; })
+      .catch(function(){ return []; });
+  }
+  var newsHome = document.getElementById("newsHome"), newsAll = document.getElementById("newsAll");
+  setTimeout(function(){ loadAnn().then(function(list){
+    list = list || [];
+    // Bandeau : l'annonce mise en avant remplace celui de config.js
+    var top = list.filter(function(a){ return a.en_avant; })[0], closed = "";
+    try { closed = sessionStorage.getItem("annonceFermeeId") || ""; } catch(e) {}
+    if (top && closed !== top.id && !document.body.querySelector("#portal, #admin")) {
+      var old = document.querySelector(".annonce"); if (old) old.remove();
+      var b = document.createElement("div"); b.className = "annonce";
+      var tl = annLink(top.lien);
+      b.innerHTML = '<div class="wrap"><span class="an-dot"></span><p>'+esc((EN && top.titre_en) || top.titre)+(tl ? ' <a href="'+esc(tl)+'"'+(/^https?:/i.test(tl)?' target="_blank" rel="noopener"':'')+'>'+esc(EN ? "Learn more" : (top.lien_label || "En savoir plus"))+' →</a>' : ' <a href="actualites'+SUF+'.html">'+(EN ? "Read" : "Lire")+' →</a>')+'</p><button aria-label="'+(EN?"Close":"Fermer l'annonce")+'">'+svg("x",16)+'</button></div>';
+      document.body.insertBefore(b, document.querySelector("header"));
+      b.querySelector("button").addEventListener("click", function(){ b.remove(); try { sessionStorage.setItem("annonceFermeeId", top.id); } catch(e) {} });
+    }
+    if (newsHome && list.length) { newsHome.querySelector(".news-grid").innerHTML = list.slice(0, 3).map(function(a){ return annCard(a, true); }).join(""); newsHome.hidden = false; }
+    if (newsAll) {
+      var cats = []; list.forEach(function(a){ if (cats.indexOf(a.categorie) < 0) cats.push(a.categorie); });
+      var cur = "";
+      function draw(){
+        var l = list.filter(function(a){ return !cur || a.categorie === cur; });
+        newsAll.innerHTML = (cats.length > 1 ? '<div class="news-filters">' + [""].concat(cats).map(function(c){ return '<button data-c="'+c+'" class="'+(c===cur?'on':'')+'">'+(c ? esc((CAT[c]||CAT.nouveaute)[EN?1:0]) : (EN ? "All" : "Toutes"))+'</button>'; }).join("") + '</div>' : '') +
+          (l.length ? '<div class="news-grid">' + l.map(function(a){ return annCard(a, false); }).join("") + '</div>' : '<p class="news-empty">'+(EN ? "No announcements at the moment. Follow us on Facebook and TikTok so you don't miss anything." : "Aucune annonce pour le moment. Suivez-nous sur Facebook et TikTok pour ne rien manquer.")+'</p>');
+        newsAll.querySelectorAll("[data-c]").forEach(function(btn){ btn.onclick = function(){ cur = btn.dataset.c; draw(); }; });
+      }
+      draw();
+    }
+  }); }, newsHome || newsAll ? 0 : 400);
+
   // ---- Contenus pilotés par config.js ----
   function fill(name, fn){ document.querySelectorAll('[data-cfg="'+name+'"]').forEach(fn); }
   fill("session-nom", function(el){ el.textContent = tr(SES.nom || ""); });

@@ -62,7 +62,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function shell(){
     root.innerHTML =
       '<div class="p-top"><div><span class="eyebrow">Espace agence</span><h1>Suivi des dossiers</h1></div><div class="p-top-act">' +
-      '<div class="a-tabs"><button data-tab="dossiers">Dossiers</button><button data-tab="reglages">Réglages</button><button data-tab="equipe">Équipe</button></div>' +
+      '<div class="a-tabs"><button data-tab="dossiers">Dossiers</button><button data-tab="annonces">Annonces</button><button data-tab="reglages">Réglages</button><button data-tab="equipe">Équipe</button></div>' +
       '<button class="btn btn-line" id="out">Se déconnecter</button></div></div><div id="aBody"></div>';
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
     document.getElementById("out").onclick = function(){ sb.auth.signOut().then(function(){ loginView(); }); };
@@ -98,6 +98,7 @@ window.addEventListener("DOMContentLoaded", function(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === S.tab); });
     if (S.tab === "equipe") return teamView();
     if (S.tab === "reglages") return settingsView();
+    if (S.tab === "annonces") return annoncesView();
     var body = document.getElementById("aBody");
     var totalTodo = S.docs.filter(function(d){ return d.status === "recu"; }).length;
     var totalPay = S.pays.filter(function(x){ return x.status === "declare"; }).length;
@@ -372,6 +373,62 @@ window.addEventListener("DOMContentLoaded", function(){
 
   /* ---------- Réglages + journal des e-mails ---------- */
   var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte", agence_document:"Agence : document renvoyé" };
+  /* ---------- Annonces (bandeau, accueil, page Actualités) ---------- */
+  var ACAT = { nouveaute:"Nouveauté", candidatures:"Candidatures ouvertes", rentree:"Rentrée", bourse:"Bourse", recrutement:"Recrutement", evenement:"Événement", formation:"Formation" };
+  var AEDIT = null;
+  function annoncesView(notice){
+    var body = document.getElementById("aBody");
+    body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement…</div>';
+    sb.from("annonces").select("*").order("created_at", { ascending: false }).then(function(r){
+      if (r.error) throw r.error;
+      var list = r.data || [], today = new Date().toISOString().slice(0, 10);
+      var a = AEDIT ? list.filter(function(x){ return x.id === AEDIT; })[0] || {} : {};
+      function stat(x){
+        if (!x.publie) return ["none","Masquée"];
+        if (x.fin && x.fin < today) return ["none","Expirée"];
+        return x.en_avant ? ["redo","En ligne · mise en avant"] : ["ok","En ligne"];
+      }
+      var LIENS = [["mon-espace.html?projet=etudes","Ouvrir un dossier études"],["mon-espace.html?projet=bourse","Ouvrir un dossier bourse"],["mon-espace.html?projet=travail","Ouvrir un dossier travail"],["mon-espace.html?projet=visa","Ouvrir un dossier visa"],["formations.html","Page Formations"],["bourses.html","Page Bourses"],["travail.html","Page Travail à l'étranger"],["etudes.html","Page Études"],["contact.html","Page Contact"],["https://wa.me/22651634444","WhatsApp de l'agence"]];
+      var form = '<section class="p-card"><h3 class="ad-h">'+(AEDIT ? 'Modifier l\'annonce' : 'Nouvelle annonce')+'</h3>' +
+        '<form id="fA" class="p-form">' +
+          '<div class="ad-fgrid"><label>Titre <small>court et clair, 140 caractères max.</small><input name="titre" maxlength="140" required value="'+esc(a.titre || "")+'" placeholder="Ex. : Bourses Türkiye 2027 : candidatures ouvertes"></label>' +
+          '<label>Catégorie<select name="categorie">'+Object.keys(ACAT).map(function(k){ return '<option value="'+k+'"'+(a.categorie===k?' selected':'')+'>'+ACAT[k]+'</option>'; }).join("")+'</select></label></div>' +
+          '<label>Texte <small>quelques lignes ; 1 200 caractères max.</small><textarea name="texte" rows="4" maxlength="1200" placeholder="Qui peut postuler, jusqu\'à quand, comment nous contacter…">'+esc(a.texte || "")+'</textarea></label>' +
+          '<div class="ad-fgrid"><label>Lien <small>facultatif : une page du site ou une adresse internet</small><input name="lien" list="annLiens" maxlength="500" value="'+esc(a.lien || "")+'" placeholder="Choisir ou coller un lien"><datalist id="annLiens">'+LIENS.map(function(l){ return '<option value="'+esc(l[0])+'">'+esc(l[1])+'</option>'; }).join("")+'</datalist></label>' +
+          '<label>Texte du bouton <small>facultatif, ex. « Je postule »</small><input name="lien_label" maxlength="60" value="'+esc(a.lien_label || "")+'" placeholder="En savoir plus"></label></div>' +
+          '<div class="ad-fgrid"><label>Date de fin <small>l\'annonce disparaît du site après cette date</small><input type="date" name="fin" value="'+esc(a.fin || "")+'"></label>' +
+          '<div class="ad-checks"><label class="ad-check"><input type="checkbox" name="en_avant"'+(a.en_avant?' checked':'')+'> Mettre en avant <small>affichée dans le bandeau en haut de toutes les pages</small></label>' +
+          '<label class="ad-check"><input type="checkbox" name="publie"'+(a.publie===false?'':' checked')+'> Publiée <small>décochez pour la préparer sans l\'afficher</small></label></div></div>' +
+          '<details class="ad-more"'+(a.titre_en?' open':'')+'><summary>Version anglaise (facultatif)</summary><label>Titre en anglais<input name="titre_en" maxlength="140" value="'+esc(a.titre_en || "")+'"></label><label>Texte en anglais<textarea name="texte_en" rows="3" maxlength="1200">'+esc(a.texte_en || "")+'</textarea></label></details>' +
+          '<div class="ad-act"><button class="btn btn-t" type="submit">'+(AEDIT ? 'Enregistrer les modifications' : 'Publier l\'annonce')+'</button>'+(AEDIT ? '<button class="btn btn-line" type="button" id="aCancel">Annuler</button>' : '')+'</div>' +
+        '</form></section>';
+      var items = list.length ? list.map(function(x){
+        var st = stat(x);
+        return '<div class="ad-ann"><div class="ad-ann-t"><b>'+esc(x.titre)+'</b><div class="ad-flags"><span class="p-badge '+st[0]+'">'+st[1]+'</span><span class="p-badge none">'+esc(ACAT[x.categorie] || "")+'</span>'+(x.fin ? '<span class="p-badge none">Jusqu\'au '+fdate(x.fin)+'</span>' : '')+'</div><small>Créée le '+fdate(x.created_at)+'</small></div>' +
+          '<div class="ad-doc-a"><button class="btn btn-line sm" data-aed="'+x.id+'">Modifier</button><button class="btn btn-line sm" data-apub="'+x.id+'" data-v="'+(x.publie?'0':'1')+'">'+(x.publie ? 'Masquer' : 'Publier')+'</button><button class="p-ic del" data-adel="'+x.id+'" aria-label="Supprimer l\'annonce" title="Supprimer">'+svg("x",16)+'</button></div></div>';
+      }).join("") : '<p class="p-muted">Aucune annonce pour l\'instant. Votre première annonce apparaîtra sur l\'accueil et sur la page Actualités.</p>';
+      body.innerHTML = (notice || "") + '<div class="ad-grid">' + form + '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">Vos annonces</h3><a class="p-link" href="actualites.html" target="_blank" rel="noopener">Voir la page Actualités →</a></div>' + items + '</section></div>';
+      function done(msg){ try { sessionStorage.removeItem("ea_ann"); } catch(e) {} AEDIT = null; annoncesView(alertBox("ok", msg)); }
+      var f = document.getElementById("fA");
+      f.addEventListener("submit", function(e){
+        e.preventDefault();
+        var row = { titre: f.titre.value.trim(), categorie: f.categorie.value, texte: f.texte.value.trim(), lien: f.lien.value.trim(), lien_label: f.lien_label.value.trim(), fin: f.fin.value || null, en_avant: f.en_avant.checked, publie: f.publie.checked, titre_en: f.titre_en.value.trim(), texte_en: f.texte_en.value.trim(), updated_at: new Date().toISOString() };
+        var q = AEDIT ? sb.from("annonces").update(row).eq("id", AEDIT) : sb.from("annonces").insert(row);
+        q.then(function(r){ if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error))); done(AEDIT ? "Annonce modifiée." : (row.publie ? "Annonce publiée sur le site." : "Annonce enregistrée (masquée).")); });
+      });
+      var ca = document.getElementById("aCancel"); if (ca) ca.onclick = function(){ AEDIT = null; annoncesView(); };
+      body.querySelectorAll("[data-aed]").forEach(function(b){ b.onclick = function(){ AEDIT = b.dataset.aed; annoncesView(); window.scrollTo(0, 0); }; });
+      body.querySelectorAll("[data-apub]").forEach(function(b){ b.onclick = function(){
+        sb.from("annonces").update({ publie: b.dataset.v === "1", updated_at: new Date().toISOString() }).eq("id", b.dataset.apub).then(function(){ done(b.dataset.v === "1" ? "Annonce publiée." : "Annonce masquée."); });
+      }; });
+      body.querySelectorAll("[data-adel]").forEach(function(b){ b.onclick = function(){
+        ASK({ titre: "Supprimer cette annonce ?", texte: "Elle disparaît définitivement du site.", ok: "Supprimer", danger: true }).then(function(r){
+          if (r.ok) sb.from("annonces").delete().eq("id", b.dataset.adel).then(function(){ done("Annonce supprimée."); });
+        });
+      }; });
+    }).catch(function(e){ body.innerHTML = alertBox("err", errFr(e)); });
+  }
+
   var SET_TAB = "montants", LOG_N = 15;
   function settingsView(){
     var body = document.getElementById("aBody");
