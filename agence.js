@@ -400,7 +400,7 @@ window.addEventListener("DOMContentLoaded", function(){
           '<div class="ad-fgrid"><label>Date de fin <small>l\'annonce disparaît du site après cette date</small><input type="date" name="fin" value="'+esc(a.fin || "")+'"></label>' +
           '<div class="ad-checks"><label class="ad-check"><input type="checkbox" name="en_avant"'+(a.en_avant?' checked':'')+'> Mettre en avant <small>affichée dans le bandeau en haut de toutes les pages</small></label>' +
           '<label class="ad-check"><input type="checkbox" name="publie"'+(a.publie===false?'':' checked')+'> Publiée <small>décochez pour la préparer sans l\'afficher</small></label></div></div>' +
-          '<details class="ad-more"'+(a.titre_en?' open':'')+'><summary>Version anglaise (facultatif)</summary><label>Titre en anglais<input name="titre_en" maxlength="140" value="'+esc(a.titre_en || "")+'"></label><label>Texte en anglais<textarea name="texte_en" rows="3" maxlength="1200">'+esc(a.texte_en || "")+'</textarea></label></details>' +
+          '<details class="ad-more"'+(a.titre_en?' open':'')+'><summary>Version anglaise (remplie automatiquement si vide)</summary><label>Titre en anglais<input name="titre_en" maxlength="140" value="'+esc(a.titre_en || "")+'"></label><label>Texte en anglais<textarea name="texte_en" rows="3" maxlength="1200">'+esc(a.texte_en || "")+'</textarea></label></details>' +
           '<div class="ad-act"><button class="btn btn-t" type="submit">'+(AEDIT ? 'Enregistrer les modifications' : 'Publier l\'annonce')+'</button>'+(AEDIT ? '<button class="btn btn-line" type="button" id="aCancel">Annuler</button>' : '')+'</div>' +
         '</form></section>';
       var items = list.length ? list.map(function(x){
@@ -414,8 +414,19 @@ window.addEventListener("DOMContentLoaded", function(){
       f.addEventListener("submit", function(e){
         e.preventDefault();
         var row = { titre: f.titre.value.trim(), categorie: f.categorie.value, texte: f.texte.value.trim(), lien: f.lien.value.trim(), lien_label: f.lien_label.value.trim(), fin: f.fin.value || null, en_avant: f.en_avant.checked, publie: f.publie.checked, titre_en: f.titre_en.value.trim(), texte_en: f.texte_en.value.trim(), updated_at: new Date().toISOString() };
+        var prev = AEDIT ? list.filter(function(x){ return x.id === AEDIT; })[0] || {} : {};
+        // Version anglaise : faite automatiquement si elle est vide, ou si le français a changé sans que l'anglais ait été retouché
+        function besoin(fr, en){ return row[fr] && (!row[en] || (prev[fr] && row[fr] !== prev[fr] && row[en] === (prev[en] || ""))); }
+        var sbtn = f.querySelector('[type="submit"]'), sTxt = sbtn.textContent; sbtn.disabled = true; sbtn.textContent = "Traduction en anglais…";
+        var echec = false;
+        Promise.all([["titre","titre_en"],["texte","texte_en"]].map(function(c){
+          if (!besoin(c[0], c[1])) return null;
+          return traduire(row[c[0]]).then(function(e){ row[c[1]] = e; }, function(){ echec = true; });
+        })).then(function(){
+        sbtn.disabled = false; sbtn.textContent = sTxt;
         var q = AEDIT ? sb.from("annonces").update(row).eq("id", AEDIT) : sb.from("annonces").insert(row);
-        q.then(function(r){ if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error))); done(AEDIT ? "Annonce modifiée." : (row.publie ? "Annonce publiée sur le site." : "Annonce enregistrée (masquée).")); });
+        q.then(function(r){ if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error))); done((AEDIT ? "Annonce modifiée." : (row.publie ? "Annonce publiée sur le site." : "Annonce enregistrée (masquée).")) + (echec ? " La version anglaise n'a pas pu être faite automatiquement : l'annonce reste en français sur le site anglais. Vous pouvez la remplir dans « Version anglaise »." : "")); });
+        });
       });
       var ca = document.getElementById("aCancel"); if (ca) ca.onclick = function(){ AEDIT = null; annoncesView(); };
       body.querySelectorAll("[data-aed]").forEach(function(b){ b.onclick = function(){ AEDIT = b.dataset.aed; annoncesView(); window.scrollTo(0, 0); }; });
@@ -430,6 +441,39 @@ window.addEventListener("DOMContentLoaded", function(){
     }).catch(function(e){ body.innerHTML = alertBox("err", errFr(e)); });
   }
 
+
+  /* ---------- Traduction automatique français → anglais (seulement les textes ajoutés par l'agence) ---------- */
+  function decodeHtml(t){ var x = document.createElement("textarea"); x.innerHTML = t; return x.value; }
+  function morceaux(t){ // MyMemory accepte environ 500 octets par demande : on découpe par phrases
+    var out = [], cur = "";
+    String(t).split(/(?<=[.!?;:])\s+|\n+/).forEach(function(p){
+      if (!p) return;
+      if (new Blob([cur + " " + p]).size > 450 && cur) { out.push(cur); cur = p; } else cur = cur ? cur + " " + p : p;
+    });
+    if (cur) out.push(cur);
+    return out;
+  }
+  function traduireUn(t){
+    return fetch("https://api.mymemory.translated.net/get?langpair=fr|en&q=" + encodeURIComponent(t))
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var x = j && j.responseData && j.responseData.translatedText;
+        if (!x || j.quotaFinished || +j.responseStatus !== 200 || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(x)) throw new Error("traduction");
+        return decodeHtml(x);
+      });
+  }
+  function traduire(t){
+    t = String(t || "").trim(); if (!t) return Promise.resolve("");
+    if (!/[a-zà-ÿ]{2}/i.test(t)) return Promise.resolve(t); // ex. « EN », « 日本語 »
+    return Promise.all(morceaux(t).map(traduireUn)).then(function(p){ return p.join(" "); });
+  }
+  // Traduit les textes qui n'ont pas encore de version anglaise ; renvoie { carte, echecs }
+  function traduireListe(textes, carte){
+    var res = {}, echecs = 0, todo = [];
+    textes.forEach(function(t){ t = String(t || "").trim(); if (!t || res[t] != null) return; if (carte && carte[t]) res[t] = carte[t]; else { res[t] = ""; todo.push(t); } });
+    return Promise.all(todo.map(function(t){ return traduire(t).then(function(e){ res[t] = e; }, function(){ echecs++; delete res[t]; }); }))
+      .then(function(){ return { carte: res, echecs: echecs }; });
+  }
 
   /* ---------- Formations : session, langues, formations techniques (site public mis à jour sans code) ---------- */
   var JOURS = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"], MOIS_FR = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
@@ -456,6 +500,15 @@ window.addEventListener("DOMContentLoaded", function(){
           '<label class="ad-check"><input type="checkbox" name="t_on"'+(t.active === false ? '' : ' checked')+'> Ouverte</label>' +
           '<button type="button" class="p-ic del" data-tdel="'+i+'" aria-label="Supprimer cette formation">'+svg("x",16)+'</button></div>';
       }
+      var enMap = Object.assign({}, v.en || {});
+      function textesFr(){ var t = [ses.nom, ses.rythme, ses.duree, v.techniquesInfo]; langs.forEach(function(l){ t.push(l.nom); }); techs.forEach(function(x){ t.push(x.titre, x.texte); }); return t.map(function(x){ return String(x || "").trim(); }).filter(function(x){ return x && /[a-zà-ÿ]{2}/i.test(x); }); }
+      function enSection(){
+        var keys = textesFr().filter(function(k, i, a){ return a.indexOf(k) === i && enMap[k]; });
+        if (!keys.length) return "";
+        return '<section class="p-card"><details class="ad-more"><summary>Version anglaise (traduite automatiquement, modifiable)</summary>' +
+          keys.map(function(k){ return '<label class="ad-en"><small>' + esc(k) + '</small><input data-en="' + esc(k) + '" maxlength="300" value="' + esc(enMap[k]) + '"></label>'; }).join("") +
+          '<p class="p-muted" style="font-size:.85rem">Si vous modifiez un texte en français, sa traduction est refaite à l\'enregistrement.</p></details></section>';
+      }
       function draw(){
         body.innerHTML = (notice || "") + '<form id="fF" class="p-form ad-form-f">' +
           '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">Session de langues</h3><a class="p-link" href="formations.html" target="_blank" rel="noopener">Voir la page Formations →</a></div>' +
@@ -470,9 +523,10 @@ window.addEventListener("DOMContentLoaded", function(){
           '<section class="p-card"><h3 class="ad-h">Formations techniques</h3><div id="tRows">' + techs.map(techRow).join("") + '</div>' +
             '<div class="ad-act"><button type="button" class="btn btn-line sm" id="tAdd">'+svg("plus",16)+'Ajouter une formation</button></div>' +
             '<label>Phrase sous la liste <small>dates, modalités…</small><input name="t_info" maxlength="200" value="'+esc(v.techniquesInfo || "")+'" placeholder="Dates et modalités : renseignez-vous auprès d\'un conseiller."></label></section>' +
+          enSection() +
           '<div class="ad-save"><button class="btn btn-t" type="submit">Enregistrer et mettre le site à jour</button>' +
           (r.data && r.data.updated_at ? '<small class="p-muted">Dernière mise à jour : ' + new Date(r.data.updated_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) + '</small>' : '') + '</div>' +
-          '<p class="p-muted" style="font-size:.85rem">Le site affiche les changements en moins d\'une minute. Les nouveaux textes apparaissent en français sur la version anglaise du site.</p>' +
+          '<p class="p-muted" style="font-size:.85rem">Le site affiche les changements en moins d\'une minute. Les nouveaux textes sont traduits automatiquement en anglais pour la version anglaise du site.</p>' +
         '</form>';
         var f = document.getElementById("fF");
         function collect(){
@@ -484,6 +538,7 @@ window.addEventListener("DOMContentLoaded", function(){
             return { titre: row.querySelector('[name="t_titre"]').value.trim(), texte: row.querySelector('[name="t_texte"]').value.trim(), active: row.querySelector('[name="t_on"]').checked };
           });
           ses = { nom: f.s_nom.value.trim(), rythme: f.s_rythme.value.trim(), duree: f.s_duree.value.trim(), inscriptionGratuiteJusquau: f.s_free.value || "" };
+          f.querySelectorAll("[data-en]").forEach(function(i){ var val = i.value.trim(); if (val) enMap[i.dataset.en] = val; else delete enMap[i.dataset.en]; });
           v = { session: ses, langues: langs, autresLanguesBientot: f.soon.checked, techniques: techs, techniquesInfo: f.t_info.value.trim() };
         }
         document.getElementById("lAdd").onclick = function(){ collect(); langs.push({ nom: "", code: "", debut: "", active: true }); draw(); var x = body.querySelectorAll('[name="l_nom"]'); if (x.length) x[x.length-1].focus(); };
@@ -499,12 +554,15 @@ window.addEventListener("DOMContentLoaded", function(){
           e.preventDefault(); collect();
           var open = langs.filter(function(l){ return l.active; });
           if (open.some(function(l){ return !l.debutDate; })) return body.insertAdjacentHTML("afterbegin", alertBox("err", "Indiquez la date de début de chaque langue ouverte."));
-          var btn = f.querySelector('[type="submit"]'); btn.disabled = true;
-          sb.from("contenus").upsert({ cle: "formations", valeur: v, updated_at: new Date().toISOString() }).then(function(x){
-            btn.disabled = false;
-            if (x.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(x.error)));
-            try { localStorage.removeItem("ea_form"); } catch(e2) {}
-            formationsView(alertBox("ok", "Formations enregistrées : le site est à jour."));
+          var btn = f.querySelector('[type="submit"]'), btnTxt = btn.textContent; btn.disabled = true; btn.textContent = "Traduction en anglais…";
+          traduireListe(textesFr(), enMap).then(function(t){
+            v.en = t.carte; btn.textContent = "Enregistrement…";
+            sb.from("contenus").upsert({ cle: "formations", valeur: v, updated_at: new Date().toISOString() }).then(function(x){
+              btn.disabled = false; btn.textContent = btnTxt;
+              if (x.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(x.error)));
+              try { localStorage.removeItem("ea_form"); } catch(e2) {}
+              formationsView(alertBox("ok", "Formations enregistrées : le site est à jour." + (t.echecs ? " La traduction anglaise n'a pas pu se faire pour " + t.echecs + " texte(s) : ils restent en français sur la version anglaise. Réessayez plus tard en enregistrant à nouveau." : "")));
+            });
           });
         });
       }

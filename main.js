@@ -13,7 +13,9 @@
 
   // ---- Formations (modifiables depuis l'espace agence, table « contenus ») ----
   var FR_EN = {lundi:"Monday",mardi:"Tuesday",mercredi:"Wednesday",jeudi:"Thursday",vendredi:"Friday",samedi:"Saturday",dimanche:"Sunday",janvier:"January","février":"February",mars:"March",avril:"April",mai:"May",juin:"June",juillet:"July","août":"August",septembre:"September",octobre:"October",novembre:"November","décembre":"December","jusqu'au":"until","1er":"1"};
-  function trd(t){ t = tr(t || ""); if (!EN) return t; return t.split(" ").map(function(w){ return FR_EN[w.toLowerCase()] || w; }).join(" "); }
+  var FORM_EN = {};
+  function tx(t){ if (!EN || !t) return t; var d = tr(t); return d !== t ? d : (FORM_EN[String(t).trim()] || t); }
+  function trd(t){ t = tx(t || ""); if (!EN) return t; return t.split(" ").map(function(w){ return FR_EN[w.toLowerCase()] || w; }).join(" "); }
   var MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
   var freeEnd = null, freeTxt = "";
   function calcFree(){
@@ -34,6 +36,7 @@
     if ("autresLanguesBientot" in v) SOON = v.autresLanguesBientot !== false;
     if (v.techniques) TECH = v.techniques.filter(function(t){ return t.active !== false; });
     if (v.techniquesInfo) TECH_INFO = v.techniquesInfo;
+    FORM_EN = v.en || {};
   }
   var FORM_CACHE = null;
   try { FORM_CACHE = localStorage.getItem("ea_form"); if (FORM_CACHE) setForm(JSON.parse(FORM_CACHE)); } catch(e) {}
@@ -114,19 +117,19 @@
   });
   function renderForm(){
   fill("session-nom", function(el){ el.textContent = trd(SES.nom || ""); });
-  fill("rythme", function(el){ el.textContent = EN ? tr(SES.rythme || "") + (SES.duree ? ", " + tr(SES.duree).toLowerCase() : "") : (SES.rythme || "") + (SES.duree ? ", " + SES.duree.toLowerCase().replace("session de ","pendant ") : ""); });
+  fill("rythme", function(el){ el.textContent = EN ? tx(SES.rythme || "") + (SES.duree ? ", " + tx(SES.duree).toLowerCase() : "") : (SES.rythme || "") + (SES.duree ? ", " + SES.duree.toLowerCase().replace("session de ","pendant ") : ""); });
     var soonTag = SOON ? '<span class="soon">+ d\'autres langues bientôt</span>' : '';
-  fill("langues-tags", function(el){ el.innerHTML = LANGS.map(function(l){ return "<span>"+esc(l.nom)+"</span>"; }).join("") + soonTag; });
-  fill("langues-pills", function(el){ el.innerHTML = LANGS.map(function(l){ return "<span>"+esc(tr(l.nom))+(EN ? " · from " : " · dès le ")+esc(trd(l.debut))+"</span>"; }).join("") + soonTag; });
-  fill("langues-chips", function(el){ if (el.dataset.o == null) el.dataset.o = el.innerHTML; el.innerHTML = el.dataset.o; el.insertAdjacentHTML("afterbegin", LANGS.map(function(l){ return "<span>"+esc(l.nom)+"</span>"; }).join("") + (SOON ? "<span>+ nouvelles langues au fil des sessions</span>" : "")); });
+  fill("langues-tags", function(el){ el.innerHTML = LANGS.map(function(l){ return "<span>"+esc(tx(l.nom))+"</span>"; }).join("") + soonTag; });
+  fill("langues-pills", function(el){ el.innerHTML = LANGS.map(function(l){ return "<span>"+esc(tx(l.nom))+(EN ? " · from " : " · dès le ")+esc(trd(l.debut))+"</span>"; }).join("") + soonTag; });
+  fill("langues-chips", function(el){ if (el.dataset.o == null) el.dataset.o = el.innerHTML; el.innerHTML = TECH ? TECH.map(function(t){ return "<span>"+esc(tx(t.titre))+"</span>"; }).join("") : el.dataset.o; el.insertAdjacentHTML("afterbegin", LANGS.map(function(l){ return "<span>"+esc(tx(l.nom))+"</span>"; }).join("") + (SOON ? "<span>+ nouvelles langues au fil des sessions</span>" : "")); });
   fill("langues-ticks", function(el){
-    el.innerHTML = LANGS.map(function(l){ return '<li>'+svg("check",18)+'<div><b>'+esc(tr(l.nom))+'</b><span>'+(EN ? "Next session starts: " : "Début de la prochaine session : ")+esc(trd(l.debut))+'.</span></div></li>'; }).join("")
+    el.innerHTML = LANGS.map(function(l){ return '<li>'+svg("check",18)+'<div><b>'+esc(tx(l.nom))+'</b><span>'+(EN ? "Next session starts: " : "Début de la prochaine session : ")+esc(trd(l.debut))+'.</span></div></li>'; }).join("")
       + (SOON ? '<li>'+svg("check",18)+'<div><b>D\'autres langues bientôt</b><span>Dites-nous laquelle vous intéresse.</span></div></li>' : '');
   });
   fill("langues-faq", function(el){
     if (EN) {
-      var le = LANGS.map(function(l){ return tr(l.nom) + " (starting " + trd(l.debut) + ")"; });
-      el.textContent = "The " + trd(SES.nom || "") + " session offers " + (le.length > 1 ? le.slice(0,-1).join(", ") + " and " + le[le.length-1] : (le[0] || "")) + ", with " + tr(SES.rythme || "") + ". " + (freeTxt ? tr(freeTxt) + ". " : "") + (SOON ? "More languages are added session after session: tell us which one interests you." : "");
+      var le = LANGS.map(function(l){ return tx(l.nom) + " (starting " + trd(l.debut) + ")"; });
+      el.textContent = "The " + trd(SES.nom || "") + " session offers " + (le.length > 1 ? le.slice(0,-1).join(", ") + " and " + le[le.length-1] : (le[0] || "")) + ", with " + tx(SES.rythme || "") + ". " + (freeTxt ? tx(freeTxt) + ". " : "") + (SOON ? "More languages are added session after session: tell us which one interests you." : "");
       return;
     }
     var list = LANGS.map(function(l){ return l.nom.toLowerCase() + " (début le " + l.debut + ")"; });
@@ -135,11 +138,11 @@
   });
   fill("langues-cards", function(el){
     var h = LANGS.map(function(l){
-      return '<article class="lang rv"><div class="lang-top"><h3>'+esc(l.nom)+'</h3><span class="native">'+esc(l.code||"")+'</span></div>'
+      return '<article class="lang rv"><div class="lang-top"><h3>'+esc(tx(l.nom))+'</h3><span class="native">'+esc(l.code||"")+'</span></div>'
         + '<span class="date">'+svg("cal",16)+(EN ? "Starts: " : "Début : ")+esc(trd(l.debut))+'</span><ul class="facts">'
-        + '<li>'+svg("check",18)+esc(tr(SES.rythme||""))+'</li><li>'+svg("clock",18)+esc(tr(SES.duree||""))+'</li>'
-        + (freeTxt ? '<li>'+svg("gift",18)+esc(tr(freeTxt))+'</li>' : '')
-        + '</ul><a class="btn btn-o" data-tally="https://tally.so/r/RWMd2K" href="https://tally.so/r/RWMd2K">'+(EN ? "Register for " + esc(tr(l.nom)) : "Je m\'inscris en "+esc(l.nom.toLowerCase()))+'</a></article>';
+        + '<li>'+svg("check",18)+esc(tx(SES.rythme||""))+'</li><li>'+svg("clock",18)+esc(tx(SES.duree||""))+'</li>'
+        + (freeTxt ? '<li>'+svg("gift",18)+esc(tx(freeTxt))+'</li>' : '')
+        + '</ul><a class="btn btn-o" data-tally="https://tally.so/r/RWMd2K" href="https://tally.so/r/RWMd2K">'+(EN ? "Register for " + esc(tx(l.nom)) : "Je m\'inscris en "+esc(l.nom.toLowerCase()))+'</a></article>';
     }).join("");
     if (SOON) h += '<article class="lang soon rv"><div class="lang-top"><h3>Bientôt, d\'autres langues</h3><svg width="28" height="28" style="color:var(--orange)"><use href="#i-plus"/></svg></div><p>Notre offre de langues s\'agrandit à chaque session. Dites-nous quelle langue vous aimeriez apprendre : vous serez prévenu dès son ouverture.</p><a class="btn btn-glass" data-wa="Bonjour Educ\'Assure, j\'aimerais apprendre une autre langue : " href="#">'+svg("wa",18)+'Proposer une langue</a></article>';
     el.innerHTML = h;
@@ -148,9 +151,9 @@
     var tg = document.getElementById("techGrid");
     if (tg && TECH) {
       if (!tg._ico) tg._ico = Array.prototype.map.call(tg.querySelectorAll(".ico"), function(i){ return i.outerHTML; });
-      tg.innerHTML = TECH.map(function(t, i){ var ic = tg._ico.length ? tg._ico[i % tg._ico.length] : ""; return '<div class="tcard rv">' + ic + '<h3>' + esc(tr(t.titre)) + '</h3><p>' + esc(tr(t.texte || "")) + '</p></div>'; }).join("");
+      tg.innerHTML = TECH.map(function(t, i){ var ic = tg._ico.length ? tg._ico[i % tg._ico.length] : ""; return '<div class="tcard rv">' + ic + '<h3>' + esc(tx(t.titre)) + '</h3><p>' + esc(tx(t.texte || "")) + '</p></div>'; }).join("");
     }
-    var ti = document.getElementById("techInfo"); if (ti && TECH_INFO) ti.textContent = tr(TECH_INFO);
+    var ti = document.getElementById("techInfo"); if (ti && TECH_INFO) ti.textContent = tx(TECH_INFO);
     document.querySelectorAll(".cd-free").forEach(function(l){ l.textContent = trd(SES.inscriptionGratuiteTexte || ""); });
     document.querySelectorAll(".countdown").forEach(function(cd){ if (freeEnd) cd.style.display = ""; });
     if (IO) document.querySelectorAll(".rv:not(.in)").forEach(function(el){ IO.observe(el); });

@@ -96,7 +96,7 @@ window.addEventListener("DOMContentLoaded", function(){
         '<div class="p-auth-side"><span class="eyebrow" style="color:#fff">Espace étudiant</span><h2>Suivez votre dossier, où que vous soyez.</h2>' +
         '<ul class="p-perks"><li>'+svg("doc",18)+'Déposez vos documents de candidature en ligne</li><li>'+svg("layers",18)+'Suivez chaque étape de votre dossier</li><li>'+svg("wa",18)+'Une question ? Un conseiller vous répond sur WhatsApp</li></ul></div>' +
         '<div class="p-auth-main">' +
-          '<div class="p-tabs" role="tablist"><button data-t="login" class="'+(tab==="login"?"on":"")+'">Se connecter</button><button data-t="signup" class="'+(tab==="signup"?"on":"")+'">Créer un compte</button></div>' +
+          '<div class="p-tabs"><button data-t="login" class="'+(tab==="login"?"on":"")+'">Se connecter</button><button data-t="signup" class="'+(tab==="signup"?"on":"")+'">Créer un compte</button></div>' +
           '<div id="authMsg">'+(notice||"")+'</div>' +
           (tab === "login" ?
             '<form id="fLogin" class="p-form"><label>E-mail<input type="email" name="email" required autocomplete="email"></label>' +
