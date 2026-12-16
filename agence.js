@@ -134,7 +134,7 @@ window.addEventListener("DOMContentLoaded", function(){
       return '<button class="a-row" data-id="'+d.id+'"><div class="a-who"><b>'+esc(p.full_name || "(sans nom)")+'</b><small>'+esc(d.numero)+' · '+esc(p.phone)+(p.partner_code?' · Partenaire '+esc(p.partner_code):'')+'</small></div>' +
         '<span class="a-dest">'+esc(d.destination || "—")+'</span><span class="a-step">'+stepPos(d.step_id, d.type_projet)+'. '+esc(stepLabel(d.step_id))+'</span>' +
         '<span class="a-badges">' + (d.submitted_at ? '<span class="p-badge ok">Soumis</span>' : '<span class="p-badge none">Non soumis</span>') +
-        (d.type_projet === "bourse" ? '<span class="p-badge none">Bourse</span>' : d.type_projet === "travail" ? '<span class="p-badge none">Travail</span>' : d.type_projet === "visa" ? '<span class="p-badge none">Visa</span>' : '') +
+        ('<span class="p-badge none">'+({ bourse: "Bourse", travail: "Travail", visa: "Visa" }[d.type_projet] || "Études")+'</span>') +
         (payState(d.id) ? '<span class="p-badge '+payState(d.id)[0]+'">'+payState(d.id)[1]+'</span>' : '') +
         (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
     }).join("");

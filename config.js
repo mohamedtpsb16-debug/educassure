@@ -15,7 +15,9 @@ window.EA_CONFIG = {
     actif: true,
     texte: "Langues, session de janvier 2027 : frais d'inscription offerts jusqu'au 31 décembre",
     lienTexte: "Je m'inscris",
-    lien: "formations.html"
+    lien: "formations.html",
+    // Le bandeau disparaît automatiquement après cette date (AAAA-MM-JJ). Laisser "" pour le garder.
+    jusquau: "2026-12-31"
   },
 
   /* ---------- 2. SESSION DE LANGUES EN COURS D'INSCRIPTION ---------- */

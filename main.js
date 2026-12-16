@@ -23,7 +23,9 @@
   // ---- Bandeau d'annonce ----
   var AN = CFG.annonce;
   var hidden = false; try { hidden = sessionStorage.getItem("annonceFermee") === "1"; } catch(e) {}
-  if (AN && AN.actif && AN.texte && !hidden) {
+  var anExpire = false;
+  if (AN && AN.jusquau) { var ad = String(AN.jusquau).split("-"); anExpire = new Date(+ad[0], +ad[1]-1, +ad[2]+1) <= new Date(); }
+  if (AN && AN.actif && AN.texte && !hidden && !anExpire) {
     var bar = document.createElement("div");
     bar.className = "annonce";
     var anLien = AN.lien && EN ? AN.lien.replace(/^([\w-]+)\.html/, "$1-en.html") : AN.lien;
