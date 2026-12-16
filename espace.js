@@ -314,7 +314,9 @@ window.addEventListener("DOMContentLoaded", function(){
   }
   function vMsg(){
     return '<h1 class="cs-title">Messages de l\'agence</h1><p class="p-muted cs-sub">Chaque message vous est aussi envoyé par e-mail. Pensez à vérifier vos courriers indésirables (spams).</p>' +
-      '<section class="cs-card">'+(state.events.length ? '<ul class="cs-msgs">'+state.events.map(msgLi).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>')+'</section>';
+      '<section class="cs-card">'+(state.events.length ? '<ul class="cs-msgs">'+state.events.slice(0, 8).map(msgLi).join("")+'</ul>' +
+        (state.events.length > 8 ? '<details class="cs-more"><summary>Voir les messages plus anciens ('+(state.events.length - 8)+')</summary><ul class="cs-msgs">'+state.events.slice(8).map(msgLi).join("")+'</ul></details>' : '')
+        : '<p class="p-muted">Aucun message pour l\'instant.</p>')+'</section>';
   }
 
   function vDocs(ds, pc){

@@ -147,27 +147,43 @@ window.addEventListener("DOMContentLoaded", function(){
     return w[0] || "";
   }
   function tplSelect(d){
-    var M = window.EA_MODELES || [], tp = d.type_projet || "etudes", groups = {}, order = [];
+    var M = window.EA_MODELES || [], tp = d.type_projet || "etudes";
+    var steps = S.steps.filter(function(s){ return !s.types || s.types.indexOf(tp) > -1; });
+    var idx = {}; steps.forEach(function(s, i){ idx[s.id] = i; });
+    var ci = idx[d.step_id] != null ? idx[d.step_id] : 0;
+    var sugg = [], groups = {}, order = [];
     M.forEach(function(m, i){
       if (m.t && m.t.indexOf(tp) < 0) return;
-      if (typeof m.s === "object" && !(tp === "visa" ? m.s.visa : m.s.autre)) return;
-      if (!groups[m.g]) { groups[m.g] = []; order.push(m.g); }
-      groups[m.g].push('<option value="'+i+'">'+esc(m.l)+'</option>');
+      var st = typeof m.s === "object" ? (tp === "visa" ? m.s.visa : m.s.autre) : m.s;
+      if (!st || idx[st] == null) return;
+      var o = '<option value="'+i+'">'+esc(m.l)+'</option>';
+      // Suggestions : messages de l'étape actuelle et des 2 suivantes (hors clôture)
+      if (idx[st] >= ci && idx[st] <= ci + 2 && st !== 13) sugg.push(o);
+      else { if (!groups[m.g]) { groups[m.g] = []; order.push(m.g); } groups[m.g].push(o); }
     });
-    if (!order.length) return "";
-    return '<label>Message type <small>choisissez une situation : l\'étape et le message se remplissent, vous pouvez les modifier avant d\'enregistrer</small><select id="tplSel"><option value="">Choisir un message type…</option>' +
-      order.map(function(g){ return '<optgroup label="'+esc(g)+'">'+groups[g].join("")+'</optgroup>'; }).join("") + '</select></label>';
+    if (!sugg.length && !order.length) return "";
+    return '<label>Message type <small>suggestions adaptées à l\'étape actuelle ; l\'étape et le message se remplissent, modifiables avant d\'enregistrer</small><select id="tplSel"><option value="">Choisir un message type…</option>' +
+      (sugg.length ? '<optgroup label="Suggérés pour la suite du dossier">'+sugg.join("")+'</optgroup>' : '') +
+      order.map(function(g){ return '<optgroup label="Autres : '+esc(g)+'">'+groups[g].join("")+'</optgroup>'; }).join("") + '</select></label>';
   }
   function profilCard(p, d){
     var P = window.EA_PROFIL; if (!P) return "";
     var det = p.details || {}, c = P.completion(det, d.type_projet);
-    var rows = P.sections(d.type_projet).map(function(sec){
-      var li = sec.f.filter(function(x){ return String(det[x.k] || "").trim(); }).map(function(x){ return '<li><small>'+esc(x.l)+'</small>'+esc(det[x.k])+'</li>'; }).join("");
-      return li ? '<h3 class="a-ph">'+esc(sec.t)+'</h3><ul class="a-info">'+li+'</ul>' : "";
+    var any = Object.keys(det).some(function(k){ return String(det[k] || "").trim(); });
+    var tables = P.sections(d.type_projet).map(function(sec){
+      return '<section class="p-card ad-pt"><h3 class="ad-h">'+esc(sec.t)+'</h3><table class="ad-table"><tbody>' + sec.f.map(function(x){
+        var v = String(det[x.k] || "").trim();
+        if (v && x.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = v.split("-").reverse().join("/");
+        return '<tr><th scope="row">'+esc(x.l)+'</th><td>'+(v ? esc(v) : '<span class="ad-empty">'+(x.req ? 'À compléter' : '—')+'</span>')+'</td></tr>';
+      }).join("") + '</tbody></table></section>';
     }).join("");
-    return '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Profil du client</span><h2>'+(c.done ? 'Complet' : 'Complété à '+c.pct+' %')+'</h2></div>'+(p.details_updated_at ? '<span class="p-count">Mis à jour le '+fdate(p.details_updated_at)+'</span>' : '')+'</div>' +
-      (rows || '<p class="p-muted">Le client n\'a pas encore rempli son profil.</p>') +
-      (!c.done && rows ? '<p class="p-muted" style="font-size:.85rem;margin-top:10px">Manquant : '+c.missing.map(esc).join(", ")+'</p>' : '') + '</section>';
+    return '<div class="ad-kpis ad-kpis2"><div><small>Profil</small><b>'+(c.done ? 'Complet' : 'Complété à '+c.pct+' %')+'</b></div><div><small>Dernière mise à jour</small><b>'+(p.details_updated_at ? fdate(p.details_updated_at) : '—')+'</b></div></div>' +
+      (any ? '<div class="ad-ptables">'+tables+'</div>' : '<section class="p-card"><p class="p-muted" style="margin:0">Le client n\'a pas encore rempli son profil.</p></section>');
+  }
+  // Liste longue : les N premiers éléments, le reste replié
+  function moreList(items, n, label, cls){
+    if (items.length <= n) return items.join("");
+    return items.slice(0, n).join("") + '<li class="ad-more-li"><details><summary>'+label+' ('+(items.length - n)+' de plus)</summary><ul class="'+(cls || "p-hist")+'">'+items.slice(n).join("")+'</ul></details></li>';
   }
   var DT = { id: null, tab: "suivi" };
   var TYPE_NOM = { etudes: "Études à l'étranger", bourse: "Bourse gouvernementale", travail: "Contrat de travail", visa: "Assistance visa" };
@@ -237,7 +253,7 @@ window.addEventListener("DOMContentLoaded", function(){
             '</details>' +
             '<button class="btn btn-t" type="submit">Enregistrer et prévenir le client</button></form></section>' +
         '<section class="p-card"><h3 class="ad-h">Historique visible par le client</h3>' +
-          (evs.length ? '<ul class="p-hist">'+evs.map(function(e){ return '<li><span class="hd"></span><div><small>'+fdate(e.created_at,true)+'</small><b>'+esc(stepLabel(e.step_id) || "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>'; }).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') +
+          (evs.length ? '<ul class="p-hist">'+moreList(evs.map(function(e){ return '<li><span class="hd"></span><div><small>'+fdate(e.created_at,true)+'</small><b>'+esc(stepLabel(e.step_id) || "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>'; }), 5, "Voir l'historique plus ancien")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') +
         '</section></div>';
 
       // Onglet Documents
@@ -274,7 +290,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var vProfil = profilCard(p, d);
       var vNotes = '<section class="p-card"><h3 class="ad-h">Notes internes</h3><p class="p-muted" style="font-size:.85rem;margin:-4px 0 12px">Visibles par l\'équipe uniquement : le client ne les voit pas.</p>' +
         '<form id="fN" class="a-note-f"><input name="n" placeholder="Ajouter une note (appel, rendez-vous, relance…)" required><button class="btn btn-t sm" type="submit">Ajouter</button></form>' +
-        (notes.length ? '<ul class="a-notes">'+notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+'</small>'+esc(n.content)+'</li>'; }).join("")+'</ul>' : '') + '</section>';
+        (notes.length ? '<ul class="a-notes">'+moreList(notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+'</small>'+esc(n.content)+'</li>'; }), 6, "Notes plus anciennes", "a-notes")+'</ul>' : '') + '</section>';
 
       var V = { suivi: vSuivi, docs: vDocs, pay: vPay, profil: vProfil, notes: vNotes };
       body.innerHTML = (notice||"") + '<button class="p-link" id="back" style="margin-bottom:12px">← Retour à la liste</button>' + head + tabs + '<div class="ad-body">' + (V[DT.tab] || vSuivi) + '</div>';
@@ -355,29 +371,47 @@ window.addEventListener("DOMContentLoaded", function(){
 
   /* ---------- Réglages + journal des e-mails ---------- */
   var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte", agence_document:"Agence : document renvoyé" };
+  var SET_TAB = "montants", LOG_N = 15;
   function settingsView(){
     var body = document.getElementById("aBody");
     body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement…</div>';
-    Promise.all([ sb.from("settings").select("*").single(), sb.from("notifications").select("*").order("created_at",{ascending:false}).limit(40) ]).then(function(r){
+    Promise.all([ sb.from("settings").select("*").single(), sb.from("notifications").select("*").order("created_at",{ascending:false}).limit(150) ]).then(function(r){
       if (r[0].error) throw r[0].error;
       var st = r[0].data, logs = r[1].data || [];
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
-      body.innerHTML = '<div class="a-detail">' +
-        '<section class="p-card"><span class="eyebrow">Paiements</span><h2 style="margin:6px 0 14px">Montants et e-mails</h2><div id="sMsg"></div>' +
-        '<form id="fS" class="p-form"><div class="a-2"><label>Frais d\'ouverture et de suivi du dossier – études et travail (FCFA) <small>demandés automatiquement à la soumission</small><input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
-        '<label>Frais d\'ouverture et de suivi – assistance visa (FCFA) <small>demandés automatiquement à la soumission</small><input type="number" name="fvisa" min="0" step="500" value="'+(st.frais_visa||0)+'" required></label></div>' +
-        '<div class="a-2"><label>Étude de dossier – bourses (FCFA) <small>demandés à la soumission</small><input type="number" name="fbe" min="0" step="500" value="'+(st.frais_bourse_etude||0)+'" required></label>' +
-        '<label>Accompagnement – bourses (FCFA) <small>proposé dans le dossier</small><input type="number" name="fba" min="0" step="500" value="'+(st.frais_bourse_accomp||0)+'" required></label></div>' +
-        '<label>Consignes de paiement <small>envoyées par e-mail et affichées dans l\'espace de l\'étudiant</small><textarea name="instr" rows="6" placeholder="Ex. :\nOrange Money : 00 00 00 00 (nom du titulaire)\nMoov Money : 00 00 00 00\nOu en espèces à l\'agence (Kalgondé)">'+esc(st.paiement_instructions)+'</textarea></label>' +
-        '<label>E-mail de l\'agence <small>reçoit les alertes « dossier soumis » et « paiement déclaré »</small><input type="email" name="email" value="'+esc(st.agence_email)+'" required></label>' +
-        '<label>Adresse du site <small>pour les liens dans les e-mails, ex. https://educassure.bf</small><input type="url" name="site" value="'+esc(st.site_url)+'" placeholder="https://…"></label>' +
-        '<button class="btn btn-t" type="submit">Enregistrer les réglages</button></form></section>' +
-        '<section class="p-card"><div class="p-sec-h"><div><span class="eyebrow">Journal</span><h2>Derniers e-mails</h2></div>' +
-        (nErr ? '<button class="btn btn-line sm" id="retry">Renvoyer les e-mails non envoyés ('+nErr+')</button>' : '') + '</div>' +
-        (logs.length ? '<ul class="a-notes" style="margin-top:12px">' + logs.map(function(n){
+      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["journal","E-mails envoyés"]];
+      function sec(id, html){ return '<div class="ad-set" data-set="'+id+'"'+(SET_TAB===id?'':' hidden')+'>'+html+'</div>'; }
+      var shown = logs.slice(0, LOG_N);
+      var journal = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">E-mails envoyés par le site</h3>' +
+          (nErr ? '<button class="btn btn-line sm" id="retry">Renvoyer les e-mails non envoyés ('+nErr+')</button>' : '<span class="p-muted">Tous les e-mails sont partis</span>') + '</div>' +
+        (logs.length ? '<ul class="ad-log">' + shown.map(function(n){
           var b = n.status === "sent" ? ["ok","Envoyé"] : n.status === "error" ? ["redo","Non envoyé"] : ["wait","En cours"];
-          return '<li><small>'+fdate(n.created_at,true)+' · '+esc(KIND[n.kind] || n.kind)+' · '+esc(n.to_email)+'</small><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span>'+esc(n.subject)+'</span><span class="p-badge '+b[0]+'">'+b[1]+'</span></div>' + (n.status === "error" && n.error ? '<em class="p-com">'+svg("info",14)+esc(n.error)+'</em>' : '') + '</li>';
-        }).join("") + '</ul>' : '<p class="p-muted" style="margin-top:12px">Aucun e-mail envoyé pour l\'instant.</p>') + '</section></div>';
+          return '<li><div><b>'+esc(n.subject)+'</b><small>'+fdate(n.created_at,true)+' · '+esc(KIND[n.kind] || n.kind)+' · '+esc(n.to_email)+'</small>' + (n.status === "error" && n.error ? '<em class="p-com">'+svg("info",14)+esc(n.error)+'</em>' : '') + '</div><span class="p-badge '+b[0]+'">'+b[1]+'</span></li>';
+        }).join("") + '</ul>' + (logs.length > LOG_N ? '<button class="btn btn-line sm" id="logMore" style="margin-top:12px">Afficher 15 de plus</button>' : '') +
+        '<p class="p-muted" style="font-size:.82rem;margin:12px 0 0">Le journal garde les 150 derniers e-mails.</p>'
+        : '<p class="p-muted">Aucun e-mail envoyé pour l\'instant.</p>') + '</section>';
+      body.innerHTML = '<nav class="ad-tabs" aria-label="Réglages">' + TABS.map(function(t){ return '<button data-st="'+t[0]+'" class="'+(SET_TAB===t[0]?'on':'')+'">'+t[1]+(t[0]==="journal" && nErr ? '<i>'+nErr+'</i>' : '')+'</button>'; }).join("") + '</nav><div id="sMsg"></div>' +
+        '<form id="fS" class="p-form">' +
+          sec("montants", '<section class="p-card"><h3 class="ad-h">Montants demandés automatiquement</h3><div class="ad-fgrid">' +
+            '<label>Ouverture et suivi – études et travail <small>FCFA, à la soumission</small><input type="number" name="frais" min="0" step="500" value="'+(st.frais_montant||0)+'" required></label>' +
+            '<label>Ouverture et suivi – assistance visa <small>FCFA, à la soumission</small><input type="number" name="fvisa" min="0" step="500" value="'+(st.frais_visa||0)+'" required></label>' +
+            '<label>Étude de dossier – bourses <small>FCFA, à la soumission</small><input type="number" name="fbe" min="0" step="500" value="'+(st.frais_bourse_etude||0)+'" required></label>' +
+            '<label>Accompagnement – bourses <small>FCFA, proposé dans le dossier</small><input type="number" name="fba" min="0" step="500" value="'+(st.frais_bourse_accomp||0)+'" required></label>' +
+          '</div></section>') +
+          sec("consignes", '<section class="p-card"><h3 class="ad-h">Consignes de paiement</h3><p class="p-muted" style="font-size:.85rem;margin:-6px 0 12px">Envoyées par e-mail et affichées dans l\'espace du client. Numérotez chaque moyen (1. Orange Money, 2. Virement…) : le client choisit ensuite le sien dans son espace.</p>' +
+            '<textarea name="instr" rows="14" style="width:100%">'+esc(st.paiement_instructions)+'</textarea></section>') +
+          sec("contacts", '<section class="p-card"><h3 class="ad-h">E-mail et site</h3><div class="ad-fgrid">' +
+            '<label>E-mail de l\'agence <small>reçoit les alertes (dossier soumis, paiement déclaré, document renvoyé)</small><input type="email" name="email" value="'+esc(st.agence_email)+'" required></label>' +
+            '<label>Adresse du site <small>pour les liens dans les e-mails</small><input type="url" name="site" value="'+esc(st.site_url)+'" placeholder="https://…"></label>' +
+          '</div></section>') +
+          '<div class="ad-save"'+(SET_TAB==="journal"?' hidden':'')+'><button class="btn btn-t" type="submit">Enregistrer les réglages</button></div>' +
+        '</form>' + sec("journal", journal);
+      body.querySelectorAll("[data-st]").forEach(function(b){ b.onclick = function(){
+        SET_TAB = b.dataset.st;
+        body.querySelectorAll("[data-st]").forEach(function(x){ x.classList.toggle("on", x === b); });
+        body.querySelectorAll("[data-set]").forEach(function(x){ x.hidden = x.dataset.set !== SET_TAB; });
+        body.querySelector(".ad-save").hidden = SET_TAB === "journal";
+      }; });
       var f = document.getElementById("fS");
       f.addEventListener("submit", function(e){
         e.preventDefault();
@@ -385,8 +419,9 @@ window.addEventListener("DOMContentLoaded", function(){
           document.getElementById("sMsg").innerHTML = r.error ? alertBox("err", errFr(r.error)) : alertBox("ok", "Réglages enregistrés.");
         });
       });
+      var lm = document.getElementById("logMore"); if (lm) lm.onclick = function(){ LOG_N += 15; settingsView(); };
       var rb = document.getElementById("retry");
-      if (rb) rb.onclick = function(){ sb.rpc("retry_notifications").then(function(r){ settingsView(); }); };
+      if (rb) rb.onclick = function(){ sb.rpc("retry_notifications").then(function(){ settingsView(); }); };
     }).catch(function(e){ body.innerHTML = alertBox("err", errFr(e)); });
   }
 
