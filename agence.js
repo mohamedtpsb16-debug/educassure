@@ -66,6 +66,33 @@ window.addEventListener("DOMContentLoaded", function(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
     document.getElementById("out").onclick = function(){ sb.auth.signOut().then(function(){ loginView(); }); };
   }
+  // Sauvegarde : tous les dossiers (et le profil des clients) dans un fichier lisible par Excel
+  function exportDossiers(btn){
+    var old = btn.innerHTML; btn.disabled = true; btn.textContent = "Préparation…";
+    sb.from("paiements").select("dossier_id,libelle,montant,status").neq("status","annule").then(function(r){
+      btn.disabled = false; btn.innerHTML = old;
+      if (r.error) return alert("Export impossible : " + r.error.message);
+      var pays = r.data || [], P = window.EA_PROFIL;
+      var TYPES = { etudes: "Études", bourse: "Bourse", travail: "Travail", visa: "Visa" };
+      var fields = [], seen = {};
+      ["etudes","bourse","travail","visa"].forEach(function(t){ if (P) P.sections(t).forEach(function(sec){ sec.f.forEach(function(x){ if (!seen[x.k]) { seen[x.k] = 1; fields.push(x); } }); }); });
+      var head = ["N° dossier","Nom","E-mail","Téléphone","Type","Destination","Programme","Étape","Créé le","Soumis le","Payé (FCFA)","En attente (FCFA)","Détail des paiements","Code partenaire"].concat(fields.map(function(x){ return x.l; }));
+      var rows = S.dossiers.map(function(d){
+        var p = d.profiles || {}, det = p.details || {}, st = S.steps.filter(function(x){ return x.id === d.step_id; })[0];
+        var mine = pays.filter(function(x){ return x.dossier_id === d.id; });
+        var paid = mine.filter(function(x){ return x.status === "confirme"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+        var due = mine.filter(function(x){ return x.status !== "confirme"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+        var detail = mine.map(function(x){ return x.libelle + " : " + x.montant + " (" + (PAY[x.status] ? PAY[x.status][1] : x.status) + ")"; }).join(" | ");
+        return [d.numero, p.full_name, p.email, p.phone, TYPES[d.type_projet] || "", d.destination, d.programme, st ? st.label : "", (d.created_at||"").slice(0,10), (d.submitted_at||"").slice(0,10), paid, due, detail, p.partner_code || ""]
+          .concat(fields.map(function(x){ return det[x.k] || ""; }));
+      });
+      var csv = "\ufeff" + [head].concat(rows).map(function(r){ return r.map(function(v){ v = String(v == null ? "" : v); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";"); }).join("\r\n");
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "educassure-dossiers-" + new Date().toISOString().slice(0,10) + ".csv";
+      document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    });
+  }
   function render(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === S.tab); });
     if (S.tab === "equipe") return teamView();
@@ -78,13 +105,14 @@ window.addEventListener("DOMContentLoaded", function(){
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
       '<button class="a-stat warn'+(S.filter.todo?' on':'')+'" data-todo="1"><b>'+totalTodo+'</b><span>Documents à vérifier</span></button>' +
       '<button class="a-stat warn'+(S.filter.pay?' on':'')+'" data-pay="1"><b>'+totalPay+'</b><span>Paiements à confirmer</span></button>' + counts + '</div>' +
-      '<div class="a-bar"><input id="q" type="search" placeholder="Rechercher : nom, n° de dossier, téléphone, e-mail…" value="'+esc(S.filter.q)+'"><button class="btn btn-line" id="reload">'+svg("arrow",16)+'Actualiser</button></div>' +
+      '<div class="a-bar"><input id="q" type="search" placeholder="Rechercher : nom, n° de dossier, téléphone, e-mail…" value="'+esc(S.filter.q)+'"><button class="btn btn-line" id="reload">'+svg("arrow",16)+'Actualiser</button><button class="btn btn-line" id="export" title="Sauvegarde de tous les dossiers dans un fichier Excel">'+svg("doc",16)+'Exporter (Excel)</button></div>' +
       '<div class="a-list" id="list"></div>';
     body.querySelectorAll("[data-step]").forEach(function(b){ b.onclick = function(){ S.filter.step = b.dataset.step; S.filter.todo = false; S.filter.pay = false; render(); }; });
     body.querySelector("[data-todo]").onclick = function(){ S.filter.todo = !S.filter.todo; S.filter.pay = false; S.filter.step = ""; render(); };
     body.querySelector("[data-pay]").onclick = function(){ S.filter.pay = !S.filter.pay; S.filter.todo = false; S.filter.step = ""; render(); };
     var q = document.getElementById("q"); q.oninput = function(){ S.filter.q = q.value; list(); };
     document.getElementById("reload").onclick = function(){ loadAll().then(render); };
+    document.getElementById("export").onclick = function(){ exportDossiers(this); };
     list();
   }
   function list(){
