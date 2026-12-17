@@ -203,7 +203,8 @@ window.addEventListener("DOMContentLoaded", function(){
           if (!r[0].data) throw new Error("Votre dossier est en cours de création. Réessayez dans quelques secondes.");
           var tp = r[0].data.type_projet || "etudes";
           docsFor(tp);
-          state = { profile: pr.data || {}, dossier: r[0].data, steps: (r[1].data || []).filter(function(s){ return !s.types || s.types.indexOf(tp) > -1; }), docs: r[2].data, events: r[3].data, settings: r[4].data || {}, pays: r[5].data || [] };
+          var all = r[2].data || [];
+          state = { profile: pr.data || {}, dossier: r[0].data, steps: (r[1].data || []).filter(function(s){ return !s.types || s.types.indexOf(tp) > -1; }), docs: all.filter(function(x){ return x.source !== "agence"; }), agDocs: all.filter(function(x){ return x.source === "agence"; }), events: r[3].data, settings: r[4].data || {}, pays: r[5].data || [] };
           return true;
         });
       });
@@ -243,11 +244,13 @@ window.addEventListener("DOMContentLoaded", function(){
     return { tone: "t", k: "Tout est à jour", t: "Rien à faire pour l'instant : notre équipe avance sur votre dossier", btn: "", go: "", note: "Vous êtes prévenu(e) par e-mail à chaque nouvelle étape." };
   }
 
+  function nouveaux(){ return (state.agDocs || []).filter(function(x){ return !x.vu_at; }).length; }
+  function agDate(x){ return fdate(x.uploaded_at); }
   function navItems(ds, pc){
     var nPay = state.pays.filter(function(p){ return p.status === "en_attente"; }).length;
     return [
       ["home", "Accueil", "layers", 0],
-      ["docs", "Documents", "doc", ds.redo.length],
+      ["docs", "Documents", "doc", ds.redo.length + nouveaux()],
       ["pay", "Paiements", "gift", nPay],
       ["msg", "Messages", "mail", 0],
       ["profil", "Mon profil", "user", pc.done ? 0 : "!"]
@@ -302,7 +305,7 @@ window.addEventListener("DOMContentLoaded", function(){
         progress() +
       '</div><div class="cs-col">' +
         '<div class="cs-quick">' +
-          tile("docs", "doc", "Documents", ds.nOk+'/'+REQ.length+' obligatoires validés', ds.missing.length > 0) +
+          (nouveaux() ? tile("docs", "doc", "Documents", nouveaux() + (nouveaux() > 1 ? ' nouveaux documents' : ' nouveau document') + ' de l\'agence', true) : tile("docs", "doc", "Documents", ds.nOk+'/'+REQ.length+' obligatoires validés', ds.missing.length > 0)) +
           tile("pay", "gift", "Paiements", nPay ? nPay + ' en attente' : (state.pays.length ? 'À jour' : 'Aucun pour l\'instant'), nPay > 0) +
           tile("profil", "user", "Mon profil", pc.done ? 'Complet' : 'Complété à '+pc.pct+'\u00a0%', !pc.done) +
         '</div>' +
@@ -347,7 +350,14 @@ window.addEventListener("DOMContentLoaded", function(){
         (!pc.done ? '<p class="p-missing">'+svg("info",16)+'<span>Votre profil est complété à '+pc.pct+' %. <button class="p-link" data-go="profil">Le compléter</button></span></p>' : '') +
         '<button class="btn btn-o" id="btnSubmit"'+(ds.missing.length || !pc.done ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
     var opt = ds.types.filter(function(t){ return !ds.info[t].req; });
-    return '<h1 class="cs-title">Mes documents</h1>' +
+    var ag = state.agDocs || [];
+    var agSec = ag.length ? '<section class="cs-card cs-list cs-ag"><h3 class="cs-lh">'+svg("mail",16)+' Documents de l\'agence</h3>' + ag.map(function(x){
+      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(x.doc_type)+'</b>'+(!x.vu_at ? '<span class="p-badge redo">Nouveau</span>' : '')+'</div>' +
+        '<button class="btn btn-o sm" data-view="'+esc(x.file_path)+'">'+svg("arrow",14)+'Télécharger</button></div>' +
+        '<small class="p-muted">Envoyé le '+agDate(x)+' · '+esc(x.file_name)+'</small>' + (x.message ? '<p class="cs-agmsg">'+esc(x.message)+'</p>' : '') + '</div>';
+    }).join("") + '</section>' : '';
+    if (nouveaux()) { sb.rpc("marquer_docs_vus").then(function(){ ag.forEach(function(x){ if (!x.vu_at) x.vu_at = new Date().toISOString(); }); }); }
+    return '<h1 class="cs-title">Mes documents</h1>' + agSec +
       '<section class="cs-card"><div class="cs-h"><h2>Documents obligatoires</h2><span><b>'+ds.nOk+'</b>/'+REQ.length+' validés</span></div>' +
         '<div class="cs-bar"><i style="width:'+Math.round(ds.nOk/Math.max(1,REQ.length)*100)+'%"></i></div>' +
         '<p class="p-muted cs-small">PDF, JPG ou PNG · 3 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p></section>' +
@@ -397,7 +407,9 @@ window.addEventListener("DOMContentLoaded", function(){
     });
     if (other.length) out += '<h3 class="cs-step">Historique des paiements</h3><section class="cs-card cs-list">' + other.map(function(p){
       var st = p.status === "declare" ? ["wait","En vérification","Référence : "+esc(p.ref)] : ["ok","Payé","Confirmé le "+fdate(p.confirmed_at)];
-      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(p.libelle)+'</b><span class="p-badge '+st[0]+'">'+st[1]+'</span></div><b class="cs-sum">'+fcfa(p.montant)+'</b></div><small class="p-muted">'+st[2]+'</small></div>';
+      var rc = (state.agDocs || []).filter(function(x){ return x.paiement_id === p.id; })[0];
+      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(p.libelle)+'</b><span class="p-badge '+st[0]+'">'+st[1]+'</span></div><b class="cs-sum">'+fcfa(p.montant)+'</b></div><small class="p-muted">'+st[2]+'</small>' +
+        (rc ? '<button class="p-link cs-rc" data-view="'+esc(rc.file_path)+'">'+svg("doc",15)+'Télécharger le reçu'+(p.recu_numero ? ' n° '+esc(p.recu_numero) : '')+'</button>' : '') + '</div>';
     }).join("") + '</section>';
     return out;
   }
@@ -526,9 +538,10 @@ window.addEventListener("DOMContentLoaded", function(){
       .catch(function(e){ msg.innerHTML = alertBox("err", errFr(e)); lab.classList.remove("loading"); });
   }
   function view(path){
+    var w = null; try { w = window.open("", "_blank"); } catch(e) {}
     sb.storage.from("documents").createSignedUrl(path, 300).then(function(r){
-      if (r.error) return alert(errFr(r.error));
-      window.open(r.data.signedUrl, "_blank", "noopener");
+      if (r.error) { if (w) w.close(); return alert(errFr(r.error)); }
+      if (w) { try { w.opener = null; } catch(e) {} w.location.href = r.data.signedUrl; } else location.href = r.data.signedUrl;
     });
   }
   function ask(o){ return window.EA_ASK ? window.EA_ASK(o) : Promise.resolve({ ok: confirm(o.titre) }); }

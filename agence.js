@@ -39,7 +39,7 @@ window.addEventListener("DOMContentLoaded", function(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
       sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
-      sb.from("documents").select("id,dossier_id,status,doc_type,file_name"),
+      sb.from("documents").select("id,dossier_id,status,doc_type,file_name,source"),
       sb.from("paiements").select("id,dossier_id,status").neq("status","annule"),
       sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa").single()
     ]).then(function(r){
@@ -85,7 +85,7 @@ window.addEventListener("DOMContentLoaded", function(){
         var due = mine.filter(function(x){ return x.status !== "confirme"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
         var dd = S.docs.filter(function(x){ return x.dossier_id === d.id; });
         var detail = mine.map(function(x){ return x.libelle + " : " + x.montant + " (" + (PAY[x.status] ? PAY[x.status][1] : x.status) + ")"; }).join(" | ");
-        return [d.numero, p.full_name, p.email, p.phone, TYPES[d.type_projet] || "", d.destination, d.programme, st ? st.label : "", (d.created_at||"").slice(0,10), (d.submitted_at||"").slice(0,10), paid, due, detail, dd.length, dd.map(function(x){ return x.doc_type + " (" + (DOC_ST[x.status] || x.status) + ")"; }).join(" | "), p.partner_code || ""]
+        return [d.numero, p.full_name, p.email, p.phone, TYPES[d.type_projet] || "", d.destination, d.programme, st ? st.label : "", (d.created_at||"").slice(0,10), (d.submitted_at||"").slice(0,10), paid, due, detail, dd.length, dd.map(function(x){ return x.doc_type + " (" + (x.source === "agence" ? "envoyé par l'agence" : (DOC_ST[x.status] || x.status)) + ")"; }).join(" | "), p.partner_code || ""]
           .concat(fields.map(function(x){ return det[x.k] || ""; }));
       });
       var csv = "\ufeff" + [head].concat(rows).map(function(r){ return r.map(function(v){ v = String(v == null ? "" : v); return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(";"); }).join("\r\n");
@@ -110,7 +110,7 @@ window.addEventListener("DOMContentLoaded", function(){
     var old = btn.innerHTML; btn.disabled = true; btn.textContent = "Préparation…";
     function fin(msg, ok){ btn.disabled = false; btn.innerHTML = old; if (msg) document.getElementById("aBody").insertAdjacentHTML("afterbegin", alertBox(ok ? "ok" : "err", msg)); }
     var ids = rows.map(function(d){ return d.id; }), byId = {}; rows.forEach(function(d){ byId[d.id] = d; });
-    Promise.all([loadZip(), sb.from("documents").select("dossier_id,doc_type,file_path,file_name,size_bytes,status,uploaded_at").in("dossier_id", ids)]).then(function(r){
+    Promise.all([loadZip(), sb.from("documents").select("dossier_id,doc_type,file_path,file_name,size_bytes,status,uploaded_at,source").in("dossier_id", ids)]).then(function(r){
       var JSZip = r[0], res = r[1];
       if (res.error) throw res.error;
       var docs = (res.data || []).sort(function(a, b){ return (a.uploaded_at || "") < (b.uploaded_at || "") ? -1 : 1; });
@@ -119,13 +119,13 @@ window.addEventListener("DOMContentLoaded", function(){
       function suivant(){
         if (i >= docs.length) return Promise.resolve();
         var x = docs[i++], d = byId[x.dossier_id] || {}, p = d.profiles || {};
-        var dir = propre((d.numero || "") + " - " + (p.full_name || "")), ext = (String(x.file_name || x.file_path).match(/\.[a-z0-9]{2,5}$/i) || [""])[0];
+        var dir = propre((d.numero || "") + " - " + (p.full_name || "")) + (x.source === "agence" ? "/Envoyés par l'agence" : ""), ext = (String(x.file_name || x.file_path).match(/\.[a-z0-9]{2,5}$/i) || [""])[0];
         var nom = propre(x.doc_type) + " - " + propre(String(x.file_name || "document").replace(/\.[a-z0-9]{2,5}$/i, "")) + ext, k = dir + "/" + nom, n = 2;
         while (used[k]) { k = dir + "/" + nom.replace(ext, "") + " (" + (n++) + ")" + ext; } used[k] = 1;
         return sb.storage.from("documents").download(x.file_path).then(function(dl){
           var ok = !dl.error && dl.data;
           if (ok) zip.file(k, dl.data); else echecs++;
-          lignes.push([d.numero, p.full_name, x.doc_type, k, DOC_ST[x.status] || x.status, (x.uploaded_at || "").slice(0, 10), Math.round((x.size_bytes || 0) / 1024), ok ? "oui" : "non (fichier introuvable)"]);
+          lignes.push([d.numero, p.full_name, x.doc_type, k, x.source === "agence" ? "Envoyé par l'agence" : (DOC_ST[x.status] || x.status), (x.uploaded_at || "").slice(0, 10), Math.round((x.size_bytes || 0) / 1024), ok ? "oui" : "non (fichier introuvable)"]);
         }, function(){ echecs++; }).then(function(){ faits++; btn.textContent = "Documents " + faits + "/" + docs.length + "…"; return suivant(); });
       }
       return Promise.all([suivant(), suivant(), suivant(), suivant()]).then(function(){
@@ -140,6 +140,93 @@ window.addEventListener("DOMContentLoaded", function(){
         fin((docs.length - echecs) + " document" + (docs.length - echecs > 1 ? "s" : "") + " téléchargé" + (docs.length - echecs > 1 ? "s" : "") + "." + (echecs ? " " + echecs + " fichier(s) introuvable(s) : voir la liste dans le ZIP." : ""), true);
       });
     }).catch(function(e){ fin(e && e.message === "zip" ? "Le module de compression n'a pas pu se charger. Vérifiez la connexion internet et réessayez." : errFr(e), false); });
+  }
+
+  /* ---------- Documents envoyés à l'étudiant et reçus de paiement ---------- */
+  var AG_TYPES = ["Lettre d'admission", "Attestation d'inscription", "Lettre de bourse", "Contrat de travail", "Autorisation de travail", "Visa", "Reçu de paiement", "Convocation / rendez-vous", "Liste des pièces à fournir", "Autre document"];
+  function envoyerDoc(d, type, blob, nom, msg, payId){
+    var safe = String(nom || "document").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(-80);
+    var path = d.student_id + "/agence/" + Date.now() + "-" + safe;
+    return sb.storage.from("documents").upload(path, blob, { contentType: blob.type || undefined, upsert: false }).then(function(r){
+      if (r.error) throw r.error;
+      return sb.from("documents").insert({ dossier_id: d.id, student_id: d.student_id, doc_type: type || "Document", file_path: path, file_name: nom, size_bytes: blob.size || 0, status: "valide", source: "agence", message: msg || "", paiement_id: payId || null }).then(function(r2){
+        if (r2.error) { sb.storage.from("documents").remove([path]); throw r2.error; }
+      });
+    });
+  }
+  function loadScript(src, test){
+    if (test()) return Promise.resolve();
+    return new Promise(function(res, rej){ var sc = document.createElement("script"); sc.src = src; sc.onload = function(){ res(); }; sc.onerror = function(){ rej(new Error("Le module PDF n'a pas pu se charger. Vérifiez la connexion internet.")); }; document.head.appendChild(sc); });
+  }
+  function enLettres(n){
+    var U = ["zéro","un","deux","trois","quatre","cinq","six","sept","huit","neuf","dix","onze","douze","treize","quatorze","quinze","seize","dix-sept","dix-huit","dix-neuf"];
+    var D = ["","","vingt","trente","quarante","cinquante","soixante","soixante","quatre-vingt","quatre-vingt"];
+    function c(n){ // 0..99
+      if (n < 20) return U[n];
+      var d = Math.floor(n / 10), u = n % 10;
+      if (d === 7 || d === 9) return D[d] + (d === 7 && u === 1 ? "-et-" : "-") + U[10 + u];
+      if (u === 0) return D[d] + (d === 8 ? "s" : "");
+      return D[d] + (u === 1 && d !== 8 ? "-et-" : "-") + U[u];
+    }
+    function m(n){ // 0..999
+      var h = Math.floor(n / 100), r = n % 100, t = "";
+      if (h) t = (h > 1 ? U[h] + " cent" + (r ? "" : "s") : "cent");
+      if (r) t += (t ? " " : "") + c(r);
+      return t;
+    }
+    if (!n) return "zéro";
+    var out = [], mil = Math.floor(n / 1e9), mio = Math.floor(n % 1e9 / 1e6), k = Math.floor(n % 1e6 / 1e3), r = n % 1e3;
+    if (mil) out.push(m(mil) + " milliard" + (mil > 1 ? "s" : ""));
+    if (mio) out.push(m(mio) + " million" + (mio > 1 ? "s" : ""));
+    if (k) out.push(k === 1 ? "mille" : m(k).replace(/cents$/, "cent").replace(/vingts$/, "vingt") + " mille");
+    if (r) out.push(m(r));
+    return out.join(" ");
+  }
+  function montant(n){ return String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " FCFA"; }
+  function dCourte(v){ var x = v ? new Date(v) : new Date(); return ("0" + x.getDate()).slice(-2) + "/" + ("0" + (x.getMonth() + 1)).slice(-2) + "/" + x.getFullYear(); }
+  function logoData(){
+    return new Promise(function(res){
+      var img = new Image(); img.onload = function(){ try { var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); res({ d: c.toDataURL("image/png"), w: img.naturalWidth, h: img.naturalHeight }); } catch(e) { res(null); } };
+      img.onerror = function(){ res(null); }; img.src = "logo.png";
+    });
+  }
+  // Établit le reçu PDF d'un paiement confirmé et le dépose dans l'espace de l'étudiant
+  function recu(pay, d){
+    var p = d.profiles || {}, num;
+    return sb.rpc("attribuer_recu", { p_id: pay.id }).then(function(r){
+      if (r.error) throw r.error; num = r.data;
+      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), logoData()]);
+    }).then(function(x){
+      var logo = x[1], doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" }), T = [12, 124, 144], O = [238, 132, 52], G = [90, 108, 113], K = [24, 52, 59];
+      doc.setProperties({ title: "Reçu " + num + " - Educ'Assure" });
+      if (logo) { var lh = 18, lw = lh * logo.w / logo.h; doc.addImage(logo.d, "PNG", 18, 16, lw, lh); }
+      doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(K[0], K[1], K[2]); doc.text("REÇU DE PAIEMENT", 192, 24, { align: "right" });
+      doc.setFontSize(11); doc.setTextColor(O[0], O[1], O[2]); doc.text("N° " + num, 192, 31, { align: "right" });
+      doc.setFont("helvetica", "normal"); doc.setTextColor(G[0], G[1], G[2]); doc.text("Date : " + dCourte(pay.confirmed_at), 192, 37, { align: "right" });
+      doc.setDrawColor(T[0], T[1], T[2]); doc.setLineWidth(0.8); doc.line(18, 44, 192, 44);
+      var y = 56;
+      function ligne(l, v){ doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(G[0], G[1], G[2]); doc.text(l, 18, y); doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(K[0], K[1], K[2]); doc.text(String(v || "-"), 70, y); y += 8; }
+      ligne("Reçu de", p.full_name); ligne("N° de dossier", d.numero); if (p.phone) ligne("Téléphone", p.phone);
+      y += 4;
+      doc.setFillColor(238, 247, 248); doc.rect(18, y, 174, 10, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(T[0], T[1], T[2]);
+      doc.text("Objet du paiement", 22, y + 6.5); doc.text("Montant", 188, y + 6.5, { align: "right" }); y += 10;
+      doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(K[0], K[1], K[2]);
+      var lib = doc.splitTextToSize(pay.libelle || "", 120); doc.text(lib, 22, y + 8); doc.setFont("helvetica", "bold"); doc.text(montant(pay.montant), 188, y + 8, { align: "right" });
+      y += 6 + lib.length * 5.5 + 4; doc.setDrawColor(227, 236, 237); doc.setLineWidth(0.3); doc.line(18, y, 192, y); y += 8;
+      doc.setFontSize(12); doc.text("Total payé", 22, y); doc.setTextColor(O[0], O[1], O[2]); doc.text(montant(pay.montant), 188, y, { align: "right" }); y += 12;
+      doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(K[0], K[1], K[2]);
+      var lettres = doc.splitTextToSize("Arrêté le présent reçu à la somme de " + enLettres(pay.montant || 0) + " francs CFA.", 174); doc.text(lettres, 18, y); y += lettres.length * 5 + 6;
+      doc.setTextColor(G[0], G[1], G[2]);
+      doc.text("Référence du paiement : " + (pay.ref || "paiement à l'agence"), 18, y); y += 6;
+      doc.text("Paiement confirmé le " + dCourte(pay.confirmed_at) + " par Educ'Assure.", 18, y);
+      doc.setDrawColor(T[0], T[1], T[2]); doc.setLineWidth(0.4); doc.line(18, 268, 192, 268);
+      doc.setFontSize(8.5); doc.setTextColor(G[0], G[1], G[2]);
+      doc.text("Educ'Assure - Centre de formation et d'orientation · Kalgondé, Ouagadougou (derrière la Brigade des Sapeurs-pompiers)", 105, 274, { align: "center" });
+      doc.text("WhatsApp +226 51 63 44 44 · Appels 54 44 00 44 · 68 53 53 94 · assureeduc@gmail.com", 105, 279, { align: "center" });
+      doc.text("Reçu établi électroniquement par Educ'Assure.", 105, 284, { align: "center" });
+      var blob = doc.output("blob");
+      return envoyerDoc(d, "Reçu de paiement", new Blob([blob], { type: "application/pdf" }), "Recu-" + num + ".pdf", "Reçu n° " + num + " : " + (pay.libelle || "") + " (" + montant(pay.montant) + ")", pay.id).then(function(){ return num; });
+    });
   }
   function render(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === S.tab); });
@@ -261,7 +348,7 @@ window.addEventListener("DOMContentLoaded", function(){
       sb.from("paiements").select("*").eq("dossier_id", id).order("created_at")
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
-      var docs = r[0].data, evs = r[1].data, notes = r[2].data, pays = r[3].data;
+      var docs = r[0].data.filter(function(x){ return x.source !== "agence"; }), agDocs = r[0].data.filter(function(x){ return x.source === "agence"; }), evs = r[1].data, notes = r[2].data, pays = r[3].data;
       var tp = d.type_projet || "etudes", bourse = tp === "bourse";
       var presets = bourse ? [["Frais d'accompagnement (3 programmes)", S.fees.frais_bourse_accomp || 200000]] :
         [["Frais de procédure – 1re tranche",""],["Frais de procédure – 2e tranche",""],["Frais de procédure – 3e tranche",""],["Frais de procédure – solde",""]];
@@ -328,7 +415,19 @@ window.addEventListener("DOMContentLoaded", function(){
               (x.status !== "valide" ? '<button class="btn btn-t sm" data-ok="'+x.id+'">Valider</button>' : '') +
               (x.status !== "a_refaire" ? '<button class="btn btn-o sm" data-redo="'+x.id+'" data-type="'+esc(x.doc_type)+'">À refaire</button>' : '') +
               '<button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" data-type="'+esc(x.doc_type)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button></div></div>';
-        }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>';
+        }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>' +
+        '<section class="p-card"><h3 class="ad-h">Envoyer un document à l\'étudiant</h3>' +
+          '<form id="fSend" class="p-form"><div class="ad-fgrid"><label>Type de document<input name="type" list="agTypes" required maxlength="80" placeholder="Ex. : Lettre d\'admission"><datalist id="agTypes">' +
+            AG_TYPES.map(function(t){ return '<option value="'+esc(t)+'">'; }).join("") + '</datalist></label>' +
+            '<label>Fichier <small>PDF, JPG ou PNG · 3 Mo maximum</small><input type="file" name="f" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></label></div>' +
+            '<label>Message à l\'étudiant <small>facultatif, joint à l\'e-mail de notification</small><textarea name="msg" rows="2" maxlength="500" placeholder="Ex. : Félicitations ! Voici votre lettre d\'admission."></textarea></label>' +
+            '<button class="btn btn-t" type="submit">'+svg("mail",16)+'Envoyer à l\'étudiant</button></form>' +
+          '<p class="p-muted" style="font-size:.85rem">L\'étudiant le retrouve dans son espace, rubrique Documents, et reçoit un e-mail. Il peut le télécharger mais pas le supprimer.</p>' +
+          (agDocs.length ? '<h4 class="ad-sub">Déjà envoyés</h4>' + agDocs.map(function(x){
+            return '<div class="ad-doc"><span class="fi">'+svg("mail",18)+'</span><div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+(x.vu_at ? 'ok">Vu le '+fdate(x.vu_at) : 'none">Pas encore ouvert')+'</span>' +
+              '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · envoyé le '+fdate(x.uploaded_at, true)+'</small>' + (x.message ? '<em class="ad-agmsg">'+esc(x.message)+'</em>' : '') + '</div>' +
+              '<div class="ad-doc-a"><button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button><button class="p-ic del" data-agrm="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Retirer" aria-label="Retirer ce document">'+svg("x",16)+'</button></div></div>';
+          }).join("") : '') + '</section>';
 
       // Onglet Paiements
       var vPay = '<div class="ad-kpis"><div><small>Payé</small><b>'+fcfa(paid)+'</b></div><div><small>En attente</small><b>'+fcfa(due)+'</b></div><div><small>Demandes</small><b>'+pays.filter(function(x){ return x.status !== "annule"; }).length+'</b></div></div>' +
@@ -337,6 +436,8 @@ window.addEventListener("DOMContentLoaded", function(){
           return '<div class="ad-pay"><div class="ad-pay-t"><b>'+esc(x.libelle)+'</b><span class="p-badge '+PAY[x.status][0]+'">'+PAY[x.status][1]+'</span>' +
             '<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at):'')+'</small></div>' +
             '<b class="ad-pay-m">'+fcfa(x.montant)+'</b>' +
+            (x.status === "confirme" ? (function(){ var rc = agDocs.filter(function(y){ return y.paiement_id === x.id; })[0];
+              return '<div class="ad-pay-a">' + (rc ? '<button class="btn btn-line sm" data-open="'+esc(rc.file_path)+'">'+svg("doc",15)+'Reçu '+esc(x.recu_numero || "")+'</button>' : '<button class="btn btn-t sm" data-mkrc="'+x.id+'">'+svg("doc",15)+'Établir et envoyer le reçu</button>') + '</div>'; })() : '') +
             ((x.status === "en_attente" || x.status === "declare") ? '<div class="ad-pay-a"><button class="btn btn-t sm" data-payok="'+x.id+'">Confirmer reçu</button>' +
               (x.status === "en_attente" ? '<button class="btn btn-line sm" data-payre="'+x.id+'">Renvoyer les consignes</button>' : '') +
               '<button class="btn btn-line sm" data-paycx="'+x.id+'">Annuler</button></div>' : '') + '</div>';
@@ -401,7 +502,37 @@ window.addEventListener("DOMContentLoaded", function(){
         loadAll().then(function(){ detail(id, alertBox("ok", ok)); }); }); }
       body.querySelectorAll("[data-payok]").forEach(function(b){ b.onclick = function(){
         ASK({ titre: "Confirmer la réception du paiement ?", texte: "Le client est prévenu par e-mail.", ok: "Confirmer reçu" }).then(function(a){
-          if (a.ok) payCall("confirm_paiement", { p_id: b.dataset.payok }, "Paiement confirmé. Le client a été prévenu par e-mail."); }); }; });
+          if (!a.ok) return;
+          sb.rpc("confirm_paiement", { p_id: b.dataset.payok }).then(function(r){
+            if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
+            var x = pays.filter(function(y){ return y.id === b.dataset.payok; })[0];
+            b.disabled = true; b.textContent = "Reçu en cours…";
+            recu(x, d).then(function(n){ loadAll().then(function(){ DT.tab = "pay"; detail(id, alertBox("ok", "Paiement confirmé. Le reçu n° " + n + " a été envoyé dans l'espace de l'étudiant, qui est prévenu par e-mail.")); }); },
+              function(e){ loadAll().then(function(){ DT.tab = "pay"; detail(id, alertBox("err", "Paiement confirmé et client prévenu, mais le reçu n'a pas pu être établi (" + errFr(e) + "). Utilisez « Établir et envoyer le reçu ».")); }); });
+          }); }); }; });
+      body.querySelectorAll("[data-mkrc]").forEach(function(b){ b.onclick = function(){
+        var x = pays.filter(function(y){ return y.id === b.dataset.mkrc; })[0]; b.disabled = true; b.textContent = "Reçu en cours…";
+        recu(x, d).then(function(n){ loadAll().then(function(){ DT.tab = "pay"; detail(id, alertBox("ok", "Reçu n° " + n + " envoyé dans l'espace de l'étudiant.")); }); },
+          function(e){ b.disabled = false; body.insertAdjacentHTML("afterbegin", alertBox("err", "Le reçu n'a pas pu être établi : " + errFr(e))); });
+      }; });
+      var fs = document.getElementById("fSend");
+      if (fs) fs.addEventListener("submit", function(e){
+        e.preventDefault();
+        var f = fs.f.files[0], btn = fs.querySelector("[type=submit]");
+        if (!f) return;
+        if (f.size > 3 * 1024 * 1024) return body.insertAdjacentHTML("afterbegin", alertBox("err", "Ce fichier dépasse 3 Mo. Réduisez-le (par exemple en PDF compressé) puis réessayez."));
+        btn.disabled = true; btn.textContent = "Envoi…";
+        envoyerDoc(d, fs.type.value.trim(), f, f.name, fs.msg.value.trim(), null).then(function(){
+          loadAll().then(function(){ DT.tab = "docs"; detail(id, alertBox("ok", "Document envoyé. L'étudiant le retrouve dans son espace et a été prévenu par e-mail.")); });
+        }, function(e2){ btn.disabled = false; btn.textContent = "Envoyer à l'étudiant"; body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(e2))); });
+      });
+      body.querySelectorAll("[data-agrm]").forEach(function(b){ b.onclick = function(){
+        ASK({ titre: "Retirer ce document de l'espace de l'étudiant ?", texte: "Il ne pourra plus le télécharger.", ok: "Retirer", danger: true }).then(function(a){
+          if (!a.ok) return;
+          sb.from("documents").delete().eq("id", b.dataset.agrm).then(function(){ return sb.storage.from("documents").remove([b.dataset.path]); })
+            .then(function(){ loadAll().then(function(){ DT.tab = "docs"; detail(id, alertBox("ok", "Document retiré.")); }); });
+        });
+      }; });
       body.querySelectorAll("[data-payre]").forEach(function(b){ b.onclick = function(){
         payCall("resend_paiement", { p_id: b.dataset.payre }, "Consignes renvoyées par e-mail."); }; });
       body.querySelectorAll("[data-paycx]").forEach(function(b){ b.onclick = function(){
