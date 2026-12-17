@@ -215,6 +215,7 @@ window.addEventListener("DOMContentLoaded", function(){
   var VIEW = "home";
   var PROF = window.EA_PROFIL;
   var TYPE_LBL = { etudes: "Études à l'étranger", bourse: "Bourse gouvernementale", travail: "Contrat de travail", visa: "Assistance visa" };
+  if (EN) TYPE_LBL = { etudes: "Study abroad", bourse: "Government scholarship", travail: "Work contract", visa: "Visa assistance" };
 
   function docState(){
     var byType = {}; state.docs.forEach(function(x){ (byType[x.doc_type] = byType[x.doc_type] || []).push(x); });
@@ -245,7 +246,7 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   function nouveaux(){ return (state.agDocs || []).filter(function(x){ return !x.vu_at; }).length; }
-  function agDate(x){ return fdate(x.uploaded_at); }
+  function agDate(x){ try { return new Date(x.uploaded_at).toLocaleDateString(EN ? "en-GB" : "fr-FR", { day: "numeric", month: "short", year: "numeric" }); } catch(e) { return ""; } }
   function navItems(ds, pc){
     var nPay = state.pays.filter(function(p){ return p.status === "en_attente"; }).length;
     return [
@@ -289,7 +290,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var st = i < ci || last ? "done" : (i === ci ? "cur" : "todo");
       return '<li class="'+st+'"><span class="sd">'+(st==="done"?svg("check",14):(i+1))+'</span><div><b>'+esc(s.label)+'</b>'+(st==="cur"?'<small>'+esc(s.description)+'</small>':'')+'</div></li>';
     }).join("");
-    return '<section class="cs-card"><div class="cs-h"><h2>Avancement du dossier</h2><span>Étape <b>'+pos+'</b> sur '+steps.length+'</span></div>' +
+    return '<section class="cs-card"><div class="cs-h"><h2>Avancement du dossier</h2><span>'+(EN ? 'Step <b>'+pos+'</b> of '+steps.length : 'Étape <b>'+pos+'</b> sur '+steps.length)+'</span></div>' +
       segs +
       '<p class="cs-now"><b>'+esc(cur.label)+'</b>'+(next ? ' <span>· ensuite : '+esc(next.label)+'</span>' : '')+'</p>' +
       '<details class="cs-more"><summary>Voir toutes les étapes</summary><ol class="p-steps">'+list+'</ol></details></section>';
@@ -337,8 +338,8 @@ window.addEventListener("DOMContentLoaded", function(){
       var files = o.list.map(function(x){
         return '<div class="p-file"><span class="fi">'+svg("doc",16)+'</span><div class="fn"><span>'+esc(x.file_name)+'</span><small>'+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at)+'</small>' +
           (x.status==="a_refaire" && x.commentaire ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
-          '<button class="p-ic" data-view="'+esc(x.file_path)+'" title="Voir" aria-label="Voir le document">'+svg("arrow",16)+'</button>' +
-          (x.status!=="valide" ? '<button class="p-ic del" data-del="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button>' : '') + '</div>';
+          (x.archived_at ? '<span class="p-badge none">Archivé</span>' : '<button class="p-ic" data-view="'+esc(x.file_path)+'" title="Voir" aria-label="Voir le document">'+svg("arrow",16)+'</button>') +
+          (x.status!=="valide" && !x.archived_at ? '<button class="p-ic del" data-del="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button>' : '') + '</div>';
       }).join("");
       return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(t)+'</b><span class="p-badge '+o.st[0]+'">'+o.st[1]+'</span></div>' +
         '<label class="btn btn-line sm p-up">'+svg("plus",15)+(o.st[0]==="redo" ? 'Remplacer' : o.list.length ? 'Ajouter' : 'Déposer')+'<input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" data-type="'+esc(t)+'" hidden></label></div>' + files + '</div>';
@@ -351,17 +352,23 @@ window.addEventListener("DOMContentLoaded", function(){
         '<button class="btn btn-o" id="btnSubmit"'+(ds.missing.length || !pc.done ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
     var opt = ds.types.filter(function(t){ return !ds.info[t].req; });
     var ag = state.agDocs || [];
-    var agSec = ag.length ? '<section class="cs-card cs-list cs-ag"><h3 class="cs-lh">'+svg("mail",16)+' Documents de l\'agence</h3>' + ag.map(function(x){
-      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(x.doc_type)+'</b>'+(!x.vu_at ? '<span class="p-badge redo">Nouveau</span>' : '')+'</div>' +
-        '<button class="btn btn-o sm" data-view="'+esc(x.file_path)+'">'+svg("arrow",14)+'Télécharger</button></div>' +
-        '<small class="p-muted">Envoyé le '+agDate(x)+' · '+esc(x.file_name)+'</small>' + (x.message ? '<p class="cs-agmsg">'+esc(x.message)+'</p>' : '') + '</div>';
-    }).join("") + '</section>' : '';
+    function agRow(x){
+      var neuf = !x.vu_at, recu = !!x.paiement_id || x.doc_type === "Reçu de paiement";
+      var info = agDate(x) + (recu && x.message ? ' · <span class="nw">' + esc(String(x.message).replace(/^Reçu n° ([^ :]+).*$/, "n° $1")) + '</span>' : '');
+      return '<div class="cs-agw'+(neuf ? ' new' : '')+'"><div class="cs-agr"><span class="cs-agi">'+svg(recu ? "gift" : "doc",16)+'</span><div class="cs-agt"><b>'+esc(x.doc_type)+'</b>' +
+        '<small>'+(neuf ? '<span class="p-badge redo">Nouveau</span> ' : '')+info+'</small></div>' +
+        (x.archived_at ? '<span class="p-badge none">Archivé</span>' : '<button class="'+(neuf ? 'btn btn-o sm' : 'cs-agdl')+'" data-view="'+esc(x.file_path)+'" aria-label="Télécharger '+esc(x.doc_type)+'">'+svg("arrow",14)+(neuf ? '<span>Télécharger</span>' : '')+'</button>') + '</div>' +
+        (!recu && x.message ? '<p class="cs-agmsg">'+esc(x.message)+'</p>' : '') + '</div>';
+    }
+    var agSec = ag.length ? '<section class="cs-card cs-list cs-ag"><h3 class="cs-lh">'+svg("mail",16)+' Documents de l\'agence <span class="cs-agn">'+ag.length+'</span></h3>' +
+      ag.slice(0, 3).map(agRow).join("") +
+      (ag.length > 3 ? '<details class="cs-agmore"><summary>Voir les '+(ag.length - 3)+' autres documents</summary>'+ag.slice(3).map(agRow).join("")+'</details>' : '') + '</section>' : '';
     if (nouveaux()) { sb.rpc("marquer_docs_vus").then(function(){ ag.forEach(function(x){ if (!x.vu_at) x.vu_at = new Date().toISOString(); }); }); }
     return '<h1 class="cs-title">Mes documents</h1>' + agSec +
       '<section class="cs-card"><div class="cs-h"><h2>Documents obligatoires</h2><span><b>'+ds.nOk+'</b>/'+REQ.length+' validés</span></div>' +
         '<div class="cs-bar"><i style="width:'+Math.round(ds.nOk/Math.max(1,REQ.length)*100)+'%"></i></div>' +
-        '<p class="p-muted cs-small">PDF, JPG ou PNG · 3 Mo maximum par fichier. Un document scanné lisible est préférable à une photo.</p></section>' +
-      (ds.redo.length ? '<div class="p-alert err">'+svg("info",18)+'<span>À refaire : <b>'+ds.redo.map(esc).join(", ")+'</b>. Le motif est indiqué sous le document.</span></div>' : '') +
+        '<p class="p-muted cs-small">PDF, JPG ou PNG. Les fichiers lourds sont allégés automatiquement avant l\'envoi. Un document scanné lisible est préférable à une photo.</p></section>' +
+      (ds.redo.length ? '<div class="p-alert err">'+svg("info",18)+'<span>'+(EN ? 'To redo: <b>'+ds.redo.map(function(x){ return esc(window.EA_T ? window.EA_T(x) : x); }).join(", ")+'</b>. The reason is shown under the document.' : 'À refaire : <b>'+ds.redo.map(esc).join(", ")+'</b>. Le motif est indiqué sous le document.')+'</span></div>' : '') +
       '<div id="upMsg"></div>' + submitBox +
       '<section class="cs-card cs-list"><h3 class="cs-lh">À fournir maintenant · pour soumettre le dossier</h3>'+REQ.map(row).join("")+'</section>' +
       '<section class="cs-card cs-list"><h3 class="cs-lh">À fournir ensuite · pour la suite de votre dossier</h3><p class="p-muted cs-small">Ils ne bloquent pas la soumission, mais votre conseiller en aura besoin pour la suite de la procédure : déposez-les dès que vous les avez.</p>'+opt.map(row).join("")+'</section>';
@@ -409,7 +416,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var st = p.status === "declare" ? ["wait","En vérification","Référence : "+esc(p.ref)] : ["ok","Payé","Confirmé le "+fdate(p.confirmed_at)];
       var rc = (state.agDocs || []).filter(function(x){ return x.paiement_id === p.id; })[0];
       return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(p.libelle)+'</b><span class="p-badge '+st[0]+'">'+st[1]+'</span></div><b class="cs-sum">'+fcfa(p.montant)+'</b></div><small class="p-muted">'+st[2]+'</small>' +
-        (rc ? '<button class="p-link cs-rc" data-view="'+esc(rc.file_path)+'">'+svg("doc",15)+'Télécharger le reçu'+(p.recu_numero ? ' n° '+esc(p.recu_numero) : '')+'</button>' : '') + '</div>';
+        (rc && !rc.archived_at ? '<button class="p-link cs-rc" data-view="'+esc(rc.file_path)+'">'+svg("doc",15)+'Télécharger le reçu'+(p.recu_numero ? ' n° '+esc(p.recu_numero) : '')+'</button>' : '') + '</div>';
     }).join("") + '</section>';
     return out;
   }
@@ -491,30 +498,77 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   // Réduit les photos (JPG/PNG/WEBP) à 2000 px max en JPEG qualité 0,82 : 4 Mo -> ~500 Ko
-  function compress(f){
+  // Optimisation des fichiers avant envoi : plus de dossiers tiennent dans l'espace de stockage
+  function compressImage(f){
     return new Promise(function(res){
-      if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 600*1024) return res(f);
+      if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 300*1024) return res(f);
       var img = new Image(), url = URL.createObjectURL(f);
       img.onload = function(){
-        var k = Math.min(1, 2000 / Math.max(img.width, img.height));
+        var k = Math.min(1, 1600 / Math.max(img.width, img.height));
         var c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
         var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
         URL.revokeObjectURL(url);
         c.toBlob(function(bl){
           if (!bl || bl.size >= f.size) return res(f);
           res(new File([bl], f.name.replace(/\.(png|webp|jpe?g)$/i,"") + ".jpg", { type: "image/jpeg" }));
-        }, "image/jpeg", 0.82);
+        }, "image/jpeg", 0.75);
       };
       img.onerror = function(){ URL.revokeObjectURL(url); res(f); };
       img.src = url;
     });
   }
+  function loadJs(src, ok){
+    if (ok()) return Promise.resolve();
+    return new Promise(function(res, rej){ var sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  }
+  // PDF scannés lourds : chaque page est ré-encodée en JPEG (≈ 150 ppp), puis le PDF est reconstruit.
+  // On garde l'original si le gain est faible ou en cas de problème.
+  function compressPdf(f, onStep){
+    if (!/\.pdf$/i.test(f.name) || f.size < 800*1024) return Promise.resolve(f);
+    var CDN = "https://cdnjs.cloudflare.com/ajax/libs/";
+    return Promise.all([
+      loadJs(CDN + "pdf.js/3.11.174/pdf.min.js", function(){ return !!window.pdfjsLib; }),
+      loadJs(CDN + "jspdf/2.5.1/jspdf.umd.min.js", function(){ return !!(window.jspdf && window.jspdf.jsPDF); })
+    ]).then(function(){
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + "pdf.js/3.11.174/pdf.worker.min.js";
+      return f.arrayBuffer();
+    }).then(function(buf){
+      return window.pdfjsLib.getDocument({ data: buf }).promise;
+    }).then(function(pdf){
+      if (pdf.numPages > 15) return f;
+      var out = null, i = 0;
+      function page(){
+        if (i >= pdf.numPages) return Promise.resolve();
+        i++; if (onStep) onStep(i, pdf.numPages);
+        return pdf.getPage(i).then(function(pg){
+          var v1 = pg.getViewport({ scale: 1 }), sc = Math.min(2, 1600 / Math.max(v1.width, v1.height)), vp = pg.getViewport({ scale: sc });
+          var c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+          return pg.render({ canvasContext: x, viewport: vp }).promise.then(function(){
+            var w = v1.width, h = v1.height, o = w > h ? "l" : "p";
+            if (!out) out = new window.jspdf.jsPDF({ unit: "pt", format: [w, h], orientation: o, compress: true });
+            else out.addPage([w, h], o);
+            out.addImage(c.toDataURL("image/jpeg", 0.72), "JPEG", 0, 0, w, h);
+            c.width = c.height = 0;
+            return page();
+          });
+        });
+      }
+      return page().then(function(){
+        var bl = out.output("blob");
+        if (!bl || bl.size > f.size * 0.75) return f;
+        return new File([bl], f.name, { type: "application/pdf" });
+      });
+    }).catch(function(){ return f; });
+  }
+  function compress(f, onStep){ return /\.pdf$/i.test(f.name) ? compressPdf(f, onStep) : compressImage(f); }
   function upload(inp){
     var f0 = inp.files[0], msg = document.getElementById("upMsg");
     if (!f0) return;
     if (!/\.(pdf|jpe?g|png|webp)$/i.test(f0.name)) { msg.innerHTML = alertBox("err", "Format non accepté. Utilisez un PDF, JPG ou PNG."); return; }
     msg.innerHTML = alertBox("info", "Préparation de « "+esc(f0.name)+" »…");
-    compress(f0).then(function(f){ send(inp, f); });
+    if (f0.size > 15 * 1024 * 1024) { msg.innerHTML = alertBox("err", "« "+esc(f0.name)+" » est trop lourd (plus de 15 Mo). Scannez-le en qualité standard puis réessayez."); return; }
+    compress(f0, function(i, n){ msg.innerHTML = alertBox("info", "Optimisation de « "+esc(f0.name)+" » (page "+i+"/"+n+")…"); }).then(function(f){ send(inp, f); });
   }
   function send(inp, f){
     var t = inp.dataset.type, msg = document.getElementById("upMsg");

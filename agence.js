@@ -39,7 +39,7 @@ window.addEventListener("DOMContentLoaded", function(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
       sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
-      sb.from("documents").select("id,dossier_id,status,doc_type,file_name,source"),
+      sb.from("documents").select("id,dossier_id,status,doc_type,file_name,source,size_bytes,archived_at"),
       sb.from("paiements").select("id,dossier_id,status").neq("status","annule"),
       sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa").single()
     ]).then(function(r){
@@ -106,15 +106,15 @@ window.addEventListener("DOMContentLoaded", function(){
   }
   function propre(t){ return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 80) || "sans-nom"; }
   var DOC_ST = { recu: "À vérifier", valide: "Validé", a_refaire: "À refaire" };
-  function zipDocs(btn, rows){
+  function zipDocs(btn, rows, cb){
     var old = btn.innerHTML; btn.disabled = true; btn.textContent = "Préparation…";
-    function fin(msg, ok){ btn.disabled = false; btn.innerHTML = old; if (msg) document.getElementById("aBody").insertAdjacentHTML("afterbegin", alertBox(ok ? "ok" : "err", msg)); }
+    function fin(msg, ok){ btn.disabled = false; btn.innerHTML = old; if (msg) document.getElementById("aBody").insertAdjacentHTML("afterbegin", alertBox(ok ? "ok" : "err", msg)); if (cb) cb(!!ok); }
     var ids = rows.map(function(d){ return d.id; }), byId = {}; rows.forEach(function(d){ byId[d.id] = d; });
-    Promise.all([loadZip(), sb.from("documents").select("dossier_id,doc_type,file_path,file_name,size_bytes,status,uploaded_at,source").in("dossier_id", ids)]).then(function(r){
+    Promise.all([loadZip(), sb.from("documents").select("dossier_id,doc_type,file_path,file_name,size_bytes,status,uploaded_at,source").in("dossier_id", ids).is("archived_at", null)]).then(function(r){
       var JSZip = r[0], res = r[1];
       if (res.error) throw res.error;
       var docs = (res.data || []).sort(function(a, b){ return (a.uploaded_at || "") < (b.uploaded_at || "") ? -1 : 1; });
-      if (!docs.length) return fin("Aucun document déposé dans ces dossiers.", false);
+      if (!docs.length) return fin("Aucun document à télécharger dans ces dossiers (déjà archivés ou aucun dépôt).", false);
       var zip = new JSZip(), lignes = [["N° dossier","Étudiant","Document","Fichier","Statut","Déposé le","Taille (Ko)","Téléchargé"]], i = 0, faits = 0, echecs = 0, used = {};
       function suivant(){
         if (i >= docs.length) return Promise.resolve();
@@ -234,6 +234,52 @@ window.addEventListener("DOMContentLoaded", function(){
       return envoyerDoc(d, "Reçu de paiement", new Blob([blob], { type: "application/pdf" }), "Recu-" + num + ".pdf", "Reçu n° " + num + " : " + (pay.libelle || "") + " (" + montant(pay.montant) + ")", pay.id).then(function(){ return num; });
     });
   }
+
+  /* ---------- Stockage : jauge et archivage des dossiers clôturés ---------- */
+  var QUOTA = 1024 * 1024 * 1024; // 1 Go (offre gratuite Supabase)
+  function mo(b){ return (b / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: b < 10485760 ? 1 : 0 }) + " Mo"; }
+  function usedBytes(){ return S.docs.filter(function(x){ return !x.archived_at; }).reduce(function(a, x){ return a + (x.size_bytes || 0); }, 0); }
+  function stockageView(notice){
+    var box = document.getElementById("stoBox"); if (!box) return;
+    var used = usedBytes(), pct = Math.min(100, Math.round(used / QUOTA * 100));
+    var nDos = {}; S.docs.forEach(function(x){ if (!x.archived_at) nDos[x.dossier_id] = (nDos[x.dossier_id] || 0) + (x.size_bytes || 0); });
+    var avg = Object.keys(nDos).length ? used / Object.keys(nDos).length : 4 * 1048576;
+    var place = Math.max(0, Math.floor((QUOTA * 0.95 - used) / Math.max(avg, 1048576)));
+    var lastStep = S.steps.length ? S.steps[S.steps.length - 1].id : null;
+    var clos = S.dossiers.filter(function(d){ return d.step_id === lastStep && nDos[d.id]; });
+    var closBytes = clos.reduce(function(a, d){ return a + nDos[d.id]; }, 0);
+    box.innerHTML = (notice || "") + '<section class="p-card"><h3 class="ad-h">Espace de stockage des documents</h3>' +
+      '<div class="ad-gauge'+(pct >= 85 ? ' r' : pct >= 70 ? ' o' : '')+'"><i style="width:'+Math.max(pct, 1)+'%"></i></div>' +
+      '<p class="ad-gtxt"><b>'+mo(used)+'</b> utilisés sur 1 024 Mo ('+pct+' %) · '+Object.keys(nDos).length+' dossier(s) avec documents · environ <b>'+place+'</b> dossier(s) de plus possibles</p>' +
+      '<p class="p-muted" style="font-size:.85rem">Les photos et les PDF lourds sont allégés automatiquement à l\'envoi. Quand la jauge approche 70 %, archivez les dossiers clôturés.</p></section>' +
+      '<section class="p-card"><h3 class="ad-h">Archiver les dossiers clôturés</h3>' +
+      (clos.length ?
+        '<p>'+clos.length+' dossier(s) clôturé(s) occupent <b>'+mo(closBytes)+'</b>.</p>' +
+        '<ol class="ad-steps"><li>Téléchargez leurs documents (fichier ZIP rangé par étudiant) et enregistrez-le sur l\'ordinateur de l\'agence ou sur Google Drive.</li><li>Libérez l\'espace : les fichiers sont retirés du site. La liste des documents et l\'historique restent visibles.</li></ol>' +
+        '<div class="ad-act"><button class="btn btn-t" id="arcZip">'+svg("doc",16)+'1. Télécharger le ZIP</button><button class="btn btn-o" id="arcGo" disabled>2. Libérer l\'espace</button></div>' +
+        '<p class="p-muted" style="font-size:.82rem" id="arcNote">Le bouton 2 s\'active une fois le ZIP téléchargé.</p>'
+        : '<p class="p-muted">Aucun dossier clôturé avec des documents à archiver pour l\'instant.</p>') + '</section>';
+    var z = document.getElementById("arcZip"), g = document.getElementById("arcGo");
+    if (!z) return;
+    z.onclick = function(){ zipDocs(z, clos, function(ok){ if (ok) { g.disabled = false; document.getElementById("arcNote").textContent = "ZIP téléchargé. Vérifiez qu'il s'ouvre bien, puis libérez l'espace."; } }); };
+    g.onclick = function(){
+      ASK({ titre: "Libérer l'espace de " + clos.length + " dossier(s) clôturé(s) ?", texte: "Avez-vous bien enregistré le fichier ZIP ? Les fichiers seront supprimés du site (" + mo(closBytes) + " libérés). Les étudiants verront « Archivé » à la place du téléchargement.", ok: "Libérer l'espace", danger: true }).then(function(a){
+        if (!a.ok) return;
+        g.disabled = true; g.textContent = "Libération…";
+        var ids = clos.map(function(d){ return d.id; });
+        sb.from("documents").select("id,file_path").in("dossier_id", ids).is("archived_at", null).then(function(r){
+          if (r.error) throw r.error;
+          var docs = r.data || [], paths = docs.map(function(x){ return x.file_path; }), lots = [];
+          for (var i = 0; i < paths.length; i += 100) lots.push(paths.slice(i, i + 100));
+          return lots.reduce(function(pr, lot){ return pr.then(function(){ return sb.storage.from("documents").remove(lot); }); }, Promise.resolve()).then(function(){
+            return sb.from("documents").update({ archived_at: new Date().toISOString() }).in("id", docs.map(function(x){ return x.id; }));
+          }).then(function(u){ if (u && u.error) throw u.error; return docs.length; });
+        }).then(function(n){
+          return loadAll().then(function(){ stockageView(alertBox("ok", n + " fichier(s) archivé(s). Espace libéré : " + mo(closBytes) + ".")); });
+        }).catch(function(e){ g.disabled = false; g.textContent = "2. Libérer l'espace"; box.insertAdjacentHTML("afterbegin", alertBox("err", errFr(e))); });
+      });
+    };
+  }
   function render(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === S.tab); });
     if (S.tab === "equipe") return teamView();
@@ -241,10 +287,11 @@ window.addEventListener("DOMContentLoaded", function(){
     if (S.tab === "annonces") return annoncesView();
     if (S.tab === "formations") return formationsView();
     var body = document.getElementById("aBody");
-    var totalTodo = S.docs.filter(function(d){ return d.status === "recu"; }).length;
+    var totalTodo = S.docs.filter(function(d){ return d.status === "recu" && d.source !== "agence"; }).length;
+    var stoPct = Math.round(usedBytes() / QUOTA * 100);
     var totalPay = S.pays.filter(function(x){ return x.status === "declare"; }).length;
     var counts = S.steps.filter(function(s){ return String(S.filter.step) === String(s.id) || S.dossiers.some(function(d){ return d.step_id === s.id; }); }).map(function(s){ return '<button class="a-stat'+(String(S.filter.step)===String(s.id)?' on':'')+'" data-step="'+s.id+'"><b>'+S.dossiers.filter(function(d){ return d.step_id === s.id; }).length+'</b><span>'+esc(s.label)+'</span></button>'; }).join("");
-    body.innerHTML =
+    body.innerHTML = (stoPct >= 70 ? '<div class="p-alert '+(stoPct >= 85 ? 'err' : 'info')+'">'+svg("info",18)+'<span>Stockage des documents utilisé à <b>'+stoPct+' %</b>. Pensez à archiver les dossiers clôturés. <button class="p-link" id="goSto">Ouvrir Réglages › Stockage</button></span></div>' : '') +
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
       '<button class="a-stat warn'+(S.filter.todo?' on':'')+'" data-todo="1"><b>'+totalTodo+'</b><span>Documents à vérifier</span></button>' +
       '<button class="a-stat warn'+(S.filter.pay?' on':'')+'" data-pay="1"><b>'+totalPay+'</b><span>Paiements à confirmer</span></button>' + counts + '</div>' +
@@ -256,6 +303,7 @@ window.addEventListener("DOMContentLoaded", function(){
     var q = document.getElementById("q"); q.oninput = function(){ S.filter.q = q.value; list(); };
     document.getElementById("reload").onclick = function(){ loadAll().then(render); };
     document.getElementById("export").onclick = function(){ exportDossiers(this); };
+    var gs = document.getElementById("goSto"); if (gs) gs.onclick = function(){ SET_TAB = "stockage"; S.tab = "reglages"; render(); };
     document.getElementById("zipAll").onclick = function(){
       var rows = visibleRows(), btn = this;
       if (!rows.length) return;
@@ -410,16 +458,16 @@ window.addEventListener("DOMContentLoaded", function(){
 
       // Onglet Documents
       var vDocs = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">'+docs.length+' document'+(docs.length>1?'s':'')+'</h3>' +
-          (docs.length ? '<button class="btn btn-line sm" id="zipOne">'+svg("doc",16)+'Tout télécharger (ZIP)</button>' : '') +
+          (docs.some(function(x){ return !x.archived_at; }) || agDocs.some(function(x){ return !x.archived_at; }) ? '<button class="btn btn-line sm" id="zipOne">'+svg("doc",16)+'Tout télécharger (ZIP)</button>' : '') +
           '<span class="p-muted">'+(nTodo ? nTodo+' à vérifier · ' : '')+(nRedo ? nRedo+' à refaire chez le client' : 'Aucun en attente chez le client')+'</span></div>' +
         (docs.length ? docs.map(function(x){
           return '<div class="ad-doc"><span class="fi">'+svg("doc",18)+'</span>' +
             '<div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+ST[x.status][0]+'">'+ST[x.status][1]+'</span>' +
               '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+'</small>' +
               (x.commentaire && x.status === "a_refaire" ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
-            '<div class="ad-doc-a"><button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>' +
-              (x.status !== "valide" ? '<button class="btn btn-t sm" data-ok="'+x.id+'">Valider</button>' : '') +
-              (x.status !== "a_refaire" ? '<button class="btn btn-o sm" data-redo="'+x.id+'" data-type="'+esc(x.doc_type)+'">À refaire</button>' : '') +
+            '<div class="ad-doc-a">' + (x.archived_at ? '<span class="p-badge none">Archivé le '+fdate(x.archived_at)+'</span>' : '<button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>') +
+              (x.archived_at ? '' : (x.status !== "valide" ? '<button class="btn btn-t sm" data-ok="'+x.id+'">Valider</button>' : '') +
+              (x.status !== "a_refaire" ? '<button class="btn btn-o sm" data-redo="'+x.id+'" data-type="'+esc(x.doc_type)+'">À refaire</button>' : '')) +
               '<button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" data-type="'+esc(x.doc_type)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button></div></div>';
         }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>' +
         '<section class="p-card"><h3 class="ad-h">Envoyer un document à l\'étudiant</h3>' +
@@ -433,7 +481,7 @@ window.addEventListener("DOMContentLoaded", function(){
           (agDocs.length ? '<h4 class="ad-sub">Déjà envoyés</h4>' + agDocs.map(function(x){
             return '<div class="ad-doc"><span class="fi">'+svg("mail",18)+'</span><div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+(x.vu_at ? 'ok">Vu le '+fdate(x.vu_at) : 'none">Pas encore ouvert')+'</span>' +
               '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · envoyé le '+fdate(x.uploaded_at, true)+'</small>' + (x.message ? '<em class="ad-agmsg">'+esc(x.message)+'</em>' : '') + '</div>' +
-              '<div class="ad-doc-a"><button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button><button class="p-ic del" data-agrm="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Retirer" aria-label="Retirer ce document">'+svg("x",16)+'</button></div></div>';
+              '<div class="ad-doc-a">' + (x.archived_at ? '<span class="p-badge none">Archivé</span>' : '<button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>') + '<button class="p-ic del" data-agrm="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Retirer" aria-label="Retirer ce document">'+svg("x",16)+'</button></div></div>';
           }).join("") : '') + '</section>';
 
       // Onglet Paiements
@@ -779,7 +827,7 @@ window.addEventListener("DOMContentLoaded", function(){
       if (r[0].error) throw r[0].error;
       var st = r[0].data, logs = r[1].data || [];
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
-      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["journal","E-mails envoyés"]];
+      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["journal","E-mails envoyés"],["stockage","Stockage"]];
       function sec(id, html){ return '<div class="ad-set" data-set="'+id+'"'+(SET_TAB===id?'':' hidden')+'>'+html+'</div>'; }
       var shown = logs.slice(0, LOG_N);
       var journal = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">E-mails envoyés par le site</h3>' +
@@ -804,13 +852,14 @@ window.addEventListener("DOMContentLoaded", function(){
             '<label>E-mail de l\'agence <small>reçoit les alertes (dossier soumis, paiement déclaré, document renvoyé)</small><input type="email" name="email" value="'+esc(st.agence_email)+'" required></label>' +
             '<label>Adresse du site <small>pour les liens dans les e-mails</small><input type="url" name="site" value="'+esc(st.site_url)+'" placeholder="https://…"></label>' +
           '</div></section>') +
-          '<div class="ad-save"'+(SET_TAB==="journal"?' hidden':'')+'><button class="btn btn-t" type="submit">Enregistrer les réglages</button></div>' +
-        '</form>' + sec("journal", journal);
+          '<div class="ad-save"'+(SET_TAB==="journal"||SET_TAB==="stockage"?' hidden':'')+'><button class="btn btn-t" type="submit">Enregistrer les réglages</button></div>' +
+        '</form>' + sec("journal", journal) + sec("stockage", '<div id="stoBox"><div class="p-loading"><span class="spin big"></span>Calcul de l\'espace utilisé…</div></div>');
+      stockageView();
       body.querySelectorAll("[data-st]").forEach(function(b){ b.onclick = function(){
         SET_TAB = b.dataset.st;
         body.querySelectorAll("[data-st]").forEach(function(x){ x.classList.toggle("on", x === b); });
         body.querySelectorAll("[data-set]").forEach(function(x){ x.hidden = x.dataset.set !== SET_TAB; });
-        body.querySelector(".ad-save").hidden = SET_TAB === "journal";
+        body.querySelector(".ad-save").hidden = SET_TAB === "journal" || SET_TAB === "stockage";
       }; });
       var f = document.getElementById("fS");
       f.addEventListener("submit", function(e){
