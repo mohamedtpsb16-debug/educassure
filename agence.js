@@ -423,8 +423,9 @@ window.addEventListener("DOMContentLoaded", function(){
               '<button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" data-type="'+esc(x.doc_type)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button></div></div>';
         }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>' +
         '<section class="p-card"><h3 class="ad-h">Envoyer un document à l\'étudiant</h3>' +
-          '<form id="fSend" class="p-form"><div class="ad-fgrid"><label>Type de document <small>suggestions pour un dossier '+esc((TYPE_NOM[tp] || "").toLowerCase())+'</small><input name="type" list="agTypes" required maxlength="80" placeholder="Ex. : '+esc(AGT.ex)+'"><datalist id="agTypes">' +
-            AGT.t.map(function(t){ return '<option value="'+esc(t)+'">'; }).join("") + '</datalist></label>' +
+          '<form id="fSend" class="p-form"><div class="ad-fgrid"><div class="ad-typ"><label>Type de document <small>suggestions pour un dossier '+esc((TYPE_NOM[tp] || "").toLowerCase())+'</small><select name="sel" required><option value="">Choisir…</option>' +
+            AGT.t.filter(function(t){ return t !== "Autre document"; }).map(function(t){ return '<option>'+esc(t)+'</option>'; }).join("") + '<option value="__autre">Autre… (écrire le type)</option></select></label>' +
+            '<label class="ad-autre" hidden>Préciser le type<input name="type" maxlength="80" placeholder="Ex. : Attestation de logement"></label></div>' +
             '<label>Fichier <small>PDF, JPG ou PNG · 3 Mo maximum</small><input type="file" name="f" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></label></div>' +
             '<label>Message à l\'étudiant <small>facultatif, joint à l\'e-mail de notification</small><textarea name="msg" rows="2" maxlength="500" placeholder="Ex. : '+esc(AGT.msg)+'"></textarea></label>' +
             '<button class="btn btn-t" type="submit">'+svg("mail",16)+'Envoyer à l\'étudiant</button></form>' +
@@ -522,13 +523,19 @@ window.addEventListener("DOMContentLoaded", function(){
           function(e){ b.disabled = false; body.insertAdjacentHTML("afterbegin", alertBox("err", "Le reçu n'a pas pu être établi : " + errFr(e))); });
       }; });
       var fs = document.getElementById("fSend");
+      if (fs) fs.sel.addEventListener("change", function(){
+        var autre = fs.sel.value === "__autre", box = fs.querySelector(".ad-autre");
+        box.hidden = !autre; fs.type.required = autre; if (autre) fs.type.focus();
+      });
       if (fs) fs.addEventListener("submit", function(e){
         e.preventDefault();
+        var typeDoc = fs.sel.value === "__autre" ? fs.type.value.trim() : fs.sel.value;
+        if (!typeDoc) return;
         var f = fs.f.files[0], btn = fs.querySelector("[type=submit]");
         if (!f) return;
         if (f.size > 3 * 1024 * 1024) return body.insertAdjacentHTML("afterbegin", alertBox("err", "Ce fichier dépasse 3 Mo. Réduisez-le (par exemple en PDF compressé) puis réessayez."));
         btn.disabled = true; btn.textContent = "Envoi…";
-        envoyerDoc(d, fs.type.value.trim(), f, f.name, fs.msg.value.trim(), null).then(function(){
+        envoyerDoc(d, typeDoc, f, f.name, fs.msg.value.trim(), null).then(function(){
           loadAll().then(function(){ DT.tab = "docs"; detail(id, alertBox("ok", "Document envoyé. L'étudiant le retrouve dans son espace et a été prévenu par e-mail.")); });
         }, function(e2){ btn.disabled = false; btn.textContent = "Envoyer à l'étudiant"; body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(e2))); });
       });
