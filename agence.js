@@ -143,7 +143,13 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Documents envoyés à l'étudiant et reçus de paiement ---------- */
-  var AG_TYPES = ["Lettre d'admission", "Attestation d'inscription", "Lettre de bourse", "Contrat de travail", "Autorisation de travail", "Visa", "Reçu de paiement", "Convocation / rendez-vous", "Liste des pièces à fournir", "Autre document"];
+  // Types de documents proposés selon le type de dossier (on peut toujours écrire un autre type)
+  var AG_TYPES = {
+    etudes: { ex: "Lettre d'admission", msg: "Félicitations ! Voici votre lettre d'admission.", t: ["Lettre d'admission", "Lettre de pré-admission", "Attestation d'inscription", "Lettre de refus de l'établissement", "Liste des pièces à fournir", "Convocation / rendez-vous", "Visa", "Reçu de paiement", "Autre document"] },
+    bourse: { ex: "Lettre de présélection", msg: "Félicitations ! Vous êtes présélectionné(e). Voici le courrier officiel.", t: ["Liste des programmes de bourse retenus", "Lettre de présélection", "Convocation à l'entretien ou aux épreuves", "Lettre d'attribution de bourse", "Lettre d'admission", "Lettre de refus", "Liste des pièces à fournir", "Visa", "Reçu de paiement", "Autre document"] },
+    travail: { ex: "Contrat de travail", msg: "Bonne nouvelle ! Voici votre contrat de travail à signer.", t: ["Offre d'emploi", "Convocation à l'entretien", "Promesse d'embauche", "Contrat de travail", "Autorisation de travail", "Liste des pièces à fournir", "Visa", "Reçu de paiement", "Autre document"] },
+    visa: { ex: "Confirmation de rendez-vous", msg: "Votre rendez-vous est confirmé. Voici la convocation.", t: ["Formulaire de demande de visa rempli", "Confirmation de rendez-vous", "Liste des pièces à fournir", "Réponse de l'ambassade", "Visa", "Reçu de paiement", "Autre document"] }
+  };
   function envoyerDoc(d, type, blob, nom, msg, payId){
     var safe = String(nom || "document").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(-80);
     var path = d.student_id + "/agence/" + Date.now() + "-" + safe;
@@ -349,7 +355,7 @@ window.addEventListener("DOMContentLoaded", function(){
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
       var docs = r[0].data.filter(function(x){ return x.source !== "agence"; }), agDocs = r[0].data.filter(function(x){ return x.source === "agence"; }), evs = r[1].data, notes = r[2].data, pays = r[3].data;
-      var tp = d.type_projet || "etudes", bourse = tp === "bourse";
+      var tp = d.type_projet || "etudes", bourse = tp === "bourse", AGT = AG_TYPES[tp] || AG_TYPES.etudes;
       var presets = bourse ? [["Frais d'accompagnement (3 programmes)", S.fees.frais_bourse_accomp || 200000]] :
         [["Frais de procédure – 1re tranche",""],["Frais de procédure – 2e tranche",""],["Frais de procédure – 3e tranche",""],["Frais de procédure – solde",""]];
       var wa = waNum(p.phone);
@@ -417,10 +423,10 @@ window.addEventListener("DOMContentLoaded", function(){
               '<button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" data-type="'+esc(x.doc_type)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button></div></div>';
         }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>' +
         '<section class="p-card"><h3 class="ad-h">Envoyer un document à l\'étudiant</h3>' +
-          '<form id="fSend" class="p-form"><div class="ad-fgrid"><label>Type de document<input name="type" list="agTypes" required maxlength="80" placeholder="Ex. : Lettre d\'admission"><datalist id="agTypes">' +
-            AG_TYPES.map(function(t){ return '<option value="'+esc(t)+'">'; }).join("") + '</datalist></label>' +
+          '<form id="fSend" class="p-form"><div class="ad-fgrid"><label>Type de document <small>suggestions pour un dossier '+esc((TYPE_NOM[tp] || "").toLowerCase())+'</small><input name="type" list="agTypes" required maxlength="80" placeholder="Ex. : '+esc(AGT.ex)+'"><datalist id="agTypes">' +
+            AGT.t.map(function(t){ return '<option value="'+esc(t)+'">'; }).join("") + '</datalist></label>' +
             '<label>Fichier <small>PDF, JPG ou PNG · 3 Mo maximum</small><input type="file" name="f" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required></label></div>' +
-            '<label>Message à l\'étudiant <small>facultatif, joint à l\'e-mail de notification</small><textarea name="msg" rows="2" maxlength="500" placeholder="Ex. : Félicitations ! Voici votre lettre d\'admission."></textarea></label>' +
+            '<label>Message à l\'étudiant <small>facultatif, joint à l\'e-mail de notification</small><textarea name="msg" rows="2" maxlength="500" placeholder="Ex. : '+esc(AGT.msg)+'"></textarea></label>' +
             '<button class="btn btn-t" type="submit">'+svg("mail",16)+'Envoyer à l\'étudiant</button></form>' +
           '<p class="p-muted" style="font-size:.85rem">L\'étudiant le retrouve dans son espace, rubrique Documents, et reçoit un e-mail. Il peut le télécharger mais pas le supprimer.</p>' +
           (agDocs.length ? '<h4 class="ad-sub">Déjà envoyés</h4>' + agDocs.map(function(x){
