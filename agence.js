@@ -192,7 +192,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function dCourte(v){ var x = v ? new Date(v) : new Date(); return ("0" + x.getDate()).slice(-2) + "/" + ("0" + (x.getMonth() + 1)).slice(-2) + "/" + x.getFullYear(); }
   function logoData(){
     return new Promise(function(res){
-      var img = new Image(); img.onload = function(){ try { var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); res({ d: c.toDataURL("image/png"), w: img.naturalWidth, h: img.naturalHeight }); } catch(e) { res(null); } };
+      var img = new Image(); img.onload = function(){ try { var k = Math.min(1, 160 / img.naturalHeight), c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); res({ d: c.toDataURL("image/jpeg", 0.9), w: c.width, h: c.height }); } catch(e) { res(null); } };
       img.onerror = function(){ res(null); }; img.src = "logo.png";
     });
   }
@@ -205,7 +205,7 @@ window.addEventListener("DOMContentLoaded", function(){
     }).then(function(x){
       var logo = x[1], doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" }), T = [12, 124, 144], O = [238, 132, 52], G = [90, 108, 113], K = [24, 52, 59];
       doc.setProperties({ title: "Reçu " + num + " - Educ'Assure" });
-      if (logo) { var lh = 18, lw = lh * logo.w / logo.h; doc.addImage(logo.d, "PNG", 18, 16, lw, lh); }
+      if (logo) { var lh = 18, lw = lh * logo.w / logo.h; doc.addImage(logo.d, "JPEG", 18, 16, lw, lh); }
       doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(K[0], K[1], K[2]); doc.text("REÇU DE PAIEMENT", 192, 24, { align: "right" });
       doc.setFontSize(11); doc.setTextColor(O[0], O[1], O[2]); doc.text("N° " + num, 192, 31, { align: "right" });
       doc.setFont("helvetica", "normal"); doc.setTextColor(G[0], G[1], G[2]); doc.text("Date : " + dCourte(pay.confirmed_at), 192, 37, { align: "right" });
