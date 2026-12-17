@@ -34,21 +34,29 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Données ---------- */
-  var S = { steps:[], dossiers:[], docs:[], filter:{ q:"", step:"", todo:false, pay:false }, tab:"dossiers" };
+  var S = { steps:[], dossiers:[], docs:[], agents:[], relances:[], me:null, filter:{ q:"", step:"", todo:false, pay:false, mine:false }, tab:"dossiers" };
   function loadAll(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
       sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
       sb.from("documents").select("id,dossier_id,status,doc_type,file_name,source,size_bytes,archived_at"),
-      sb.from("paiements").select("id,dossier_id,status").neq("status","annule"),
-      sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa").single()
+      sb.from("paiements").select("id,dossier_id,status,montant,created_at,confirmed_at").neq("status","annule"),
+      sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa").single(),
+      sb.from("profiles").select("id,full_name,email").eq("role","agence").order("full_name"),
+      sb.from("relances").select("dossier_id,kind,sent_at").order("sent_at",{ascending:false}),
+      sb.from("dossier_events").select("dossier_id,step_id,created_at").order("created_at"),
+      sb.auth.getUser()
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
       S.steps = r[0].data; S.dossiers = r[1].data; S.docs = r[2].data; S.pays = r[3].data; S.fees = r[4].data || {};
+      S.agents = r[5].data || []; S.relances = r[6].data || []; S.events = r[7].data || []; S.me = r[8].data && r[8].data.user ? r[8].data.user.id : null;
     });
   }
   // Numéro de l'étape dans le parcours du type de dossier (1, 2, 3…)
   function stepPos(id, tp){ tp = tp || "etudes"; var l = S.steps.filter(function(x){ return !x.types || x.types.indexOf(tp) > -1 || x.id === id; }); for (var i = 0; i < l.length; i++) if (l[i].id === id) return i + 1; return ""; }
+  function agentNom(id){ var a = S.agents.filter(function(x){ return x.id === id; })[0]; return a ? (a.full_name || a.email || "Agent") : ""; }
+  function prenomAgent(id){ var n = agentNom(id); return n ? n.split(/\s+/).slice(-1)[0] : ""; }
+  function par(id){ var n = agentNom(id); return n ? ' <span class="a-by">par '+esc(n)+'</span>' : ""; }
   function fcfa(n){ return String(n||0).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " FCFA"; }
   var PAY = { en_attente:["wait","En attente"], declare:["redo","Déclaré"], confirme:["ok","Payé"], annule:["none","Annulé"] };
   function payState(did){ var l = S.pays.filter(function(x){ return x.dossier_id === did; });
@@ -62,7 +70,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function shell(){
     root.innerHTML =
       '<div class="p-top"><div><span class="eyebrow">Espace agence</span><h1>Suivi des dossiers</h1></div><div class="p-top-act">' +
-      '<div class="a-tabs"><button data-tab="dossiers">Dossiers</button><button data-tab="annonces">Annonces</button><button data-tab="formations">Formations</button><button data-tab="reglages">Réglages</button><button data-tab="equipe">Équipe</button></div>' +
+      '<div class="a-tabs"><button data-tab="dossiers">Dossiers</button><button data-tab="stats">Tableau de bord</button><button data-tab="annonces">Annonces</button><button data-tab="formations">Formations</button><button data-tab="reglages">Réglages</button><button data-tab="equipe">Équipe</button></div>' +
       '<button class="btn btn-line" id="out">Se déconnecter</button></div></div><div id="aBody"></div>';
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; render(); }; });
     document.getElementById("out").onclick = function(){ sb.auth.signOut().then(function(){ loginView(); }); };
@@ -280,12 +288,68 @@ window.addEventListener("DOMContentLoaded", function(){
       });
     };
   }
+
+  /* ---------- Tableau de bord chiffré ---------- */
+  var MOIS_C = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+  function barres(items, total, cls){
+    var max = Math.max.apply(null, items.map(function(x){ return x[1]; }).concat([1]));
+    return '<div class="st-bars '+(cls || '')+'">' + items.map(function(x){
+      return '<div class="st-bar"'+(x[2] ? ' data-st-open="'+x[2]+'"' : '')+'><span class="st-l">'+esc(x[0])+'</span><span class="st-t"><i style="width:'+Math.max(2, Math.round(x[1] / max * 100))+'%"></i></span><b>'+(x[3] != null ? x[3] : x[1])+'</b></div>';
+    }).join("") + '</div>';
+  }
+  function statsView(){
+    var body = document.getElementById("aBody"), now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    var lastStep = S.steps.length ? S.steps[S.steps.length - 1].id : null;
+    var ouverts = S.dossiers.filter(function(d){ return d.step_id !== lastStep; });
+    function ceMois(v){ if (!v) return false; var x = new Date(v); return x.getFullYear() === y && x.getMonth() === m; }
+    var nouveaux = S.dossiers.filter(function(d){ return ceMois(d.created_at); }).length;
+    var soumis = S.dossiers.filter(function(d){ return ceMois(d.submitted_at); }).length;
+    var encMois = S.pays.filter(function(x){ return x.status === "confirme" && ceMois(x.confirmed_at); }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+    var attente = S.pays.filter(function(x){ return x.status === "en_attente" || x.status === "declare"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+    var aConf = S.pays.filter(function(x){ return x.status === "declare"; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0);
+    // Encaissements des 6 derniers mois
+    var mois = []; for (var i = 5; i >= 0; i--) { var dd = new Date(y, m - i, 1); mois.push([dd.getFullYear(), dd.getMonth()]); }
+    var enc = mois.map(function(k){ return S.pays.filter(function(x){ if (x.status !== "confirme" || !x.confirmed_at) return false; var c = new Date(x.confirmed_at); return c.getFullYear() === k[0] && c.getMonth() === k[1]; }).reduce(function(a, x){ return a + (x.montant || 0); }, 0); });
+    var maxE = Math.max.apply(null, enc.concat([1]));
+    var chart = '<div class="st-cols">' + enc.map(function(v, i){
+      return '<div class="st-col" title="'+fcfa(v)+'"><span class="st-v">'+(v ? (v >= 1e6 ? (v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M" : Math.round(v / 1000) + " k") : "")+'</span><span class="st-cb"><i style="height:'+(v ? Math.max(4, Math.round(v / maxE * 100)) : 0)+'%"></i></span><span class="st-m">'+MOIS_C[mois[i][1]]+'</span></div>';
+    }).join("") + '</div>';
+    // Répartitions (dossiers en cours)
+    var TN = { etudes: "Études", bourse: "Bourse", travail: "Contrat de travail", visa: "Assistance visa" };
+    var parType = ["etudes","bourse","travail","visa"].map(function(t){ return [TN[t], ouverts.filter(function(d){ return (d.type_projet || "etudes") === t; }).length]; }).filter(function(x){ return x[1]; });
+    var dest = {}; ouverts.forEach(function(d){ var k = (d.destination || "Non précisée").trim(); dest[k] = (dest[k] || 0) + 1; });
+    var parDest = Object.keys(dest).map(function(k){ return [k, dest[k]]; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, 8);
+    var parEtape = S.steps.filter(function(st){ return st.id !== lastStep; }).map(function(st){ return [st.label, ouverts.filter(function(d){ return d.step_id === st.id; }).length]; }).filter(function(x){ return x[1]; });
+    var parAgent = S.agents.map(function(a){ return [a.full_name || a.email, ouverts.filter(function(d){ return d.agent_id === a.id; }).length]; }).filter(function(x){ return x[1]; });
+    var sans = ouverts.filter(function(d){ return !d.agent_id; }).length; if (sans) parAgent.push(["Sans agent", sans]);
+    // Dossiers qui n'avancent plus
+    var lastAct = {}; (S.events || []).forEach(function(e){ lastAct[e.dossier_id] = e.created_at; });
+    var stagn = ouverts.map(function(d){ var t = lastAct[d.id] || d.created_at; return [d, Math.floor((now - new Date(t)) / 864e5)]; })
+      .filter(function(x){ return x[1] >= 14; }).sort(function(a, b){ return b[1] - a[1]; });
+    function kpi(v, l, c){ return '<div class="st-k'+(c ? ' '+c : '')+'"><b>'+v+'</b><span>'+l+'</span></div>'; }
+    body.innerHTML =
+      '<div class="st-kpis">' + kpi(ouverts.length, "Dossiers en cours") + kpi(nouveaux, "Nouveaux inscrits ce mois") + kpi(soumis, "Dossiers soumis ce mois") +
+        kpi(fcfa(encMois), "Encaissé en "+["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][m]+" "+y, "ok") + kpi(fcfa(aConf), "Déclaré, à confirmer", aConf ? "warn" : "") + kpi(fcfa(attente), "En attente de paiement") + '</div>' +
+      '<div class="st-grid">' +
+        '<section class="p-card"><h3 class="ad-h">Encaissements des 6 derniers mois</h3>' + chart + '<p class="p-muted st-note">Total : '+fcfa(enc.reduce(function(a, v){ return a + v; }, 0))+' (paiements confirmés)</p></section>' +
+        '<section class="p-card"><h3 class="ad-h">Dossiers qui n\'avancent plus <small class="p-muted">(14 jours et plus sans activité)</small></h3>' +
+          (stagn.length ? '<div class="st-list">' + (function(rows){ return rows.slice(0, 6).join("") + (rows.length > 6 ? '<details class="st-more"><summary>Voir les '+(rows.length - 6)+' autres dossiers</summary>'+rows.slice(6).join("")+'</details>' : ''); })(stagn.map(function(x){ var d = x[0], p = d.profiles || {};
+            return '<button class="st-row" data-st-open="'+d.id+'"><span><b>'+esc(p.full_name || d.numero)+'</b><small>'+esc(d.numero)+' · '+esc(stepLabel(d.step_id))+(d.agent_id ? ' · '+esc(prenomAgent(d.agent_id)) : ' · sans agent')+'</small></span><em>'+x[1]+' j</em></button>'; })) + '</div>'
+            : '<p class="p-muted">Aucun : tous les dossiers en cours ont bougé ces deux dernières semaines.</p>') + '</section>' +
+        '<section class="p-card"><h3 class="ad-h">Où en sont les dossiers en cours</h3>' + (parEtape.length ? barres(parEtape) : '<p class="p-muted">Aucun dossier en cours.</p>') + '</section>' +
+        '<section class="p-card"><h3 class="ad-h">Par type de dossier</h3>' + (parType.length ? barres(parType) : '<p class="p-muted">—</p>') +
+          '<h3 class="ad-h st-h2">Destinations les plus demandées</h3>' + (parDest.length ? barres(parDest) : '<p class="p-muted">—</p>') + '</section>' +
+        '<section class="p-card"><h3 class="ad-h">Dossiers en cours par agent</h3>' + (parAgent.length ? barres(parAgent) : '<p class="p-muted">—</p>') + '</section>' +
+      '</div><p class="p-muted st-note">Chiffres calculés à partir des dossiers et des paiements enregistrés dans l\'espace agence. Les dossiers clôturés ne sont pas comptés dans « en cours ».</p>';
+    body.querySelectorAll("button[data-st-open]").forEach(function(b){ b.onclick = function(){ S.tab = "dossiers"; root.querySelectorAll(".a-tabs button").forEach(function(t){ t.classList.toggle("on", t.dataset.tab === "dossiers"); }); detail(b.dataset.stOpen); }; });
+  }
   function render(){
     root.querySelectorAll(".a-tabs button").forEach(function(b){ b.classList.toggle("on", b.dataset.tab === S.tab); });
     if (S.tab === "equipe") return teamView();
     if (S.tab === "reglages") return settingsView();
     if (S.tab === "annonces") return annoncesView();
     if (S.tab === "formations") return formationsView();
+    if (S.tab === "stats") return statsView();
     var body = document.getElementById("aBody");
     var totalTodo = S.docs.filter(function(d){ return d.status === "recu" && d.source !== "agence"; }).length;
     var stoPct = Math.round(usedBytes() / QUOTA * 100);
@@ -293,12 +357,14 @@ window.addEventListener("DOMContentLoaded", function(){
     var counts = S.steps.filter(function(s){ return String(S.filter.step) === String(s.id) || S.dossiers.some(function(d){ return d.step_id === s.id; }); }).map(function(s){ return '<button class="a-stat'+(String(S.filter.step)===String(s.id)?' on':'')+'" data-step="'+s.id+'"><b>'+S.dossiers.filter(function(d){ return d.step_id === s.id; }).length+'</b><span>'+esc(s.label)+'</span></button>'; }).join("");
     body.innerHTML = (stoPct >= 70 ? '<div class="p-alert '+(stoPct >= 85 ? 'err' : 'info')+'">'+svg("info",18)+'<span>Stockage des documents utilisé à <b>'+stoPct+' %</b>. Pensez à archiver les dossiers clôturés. <button class="p-link" id="goSto">Ouvrir Réglages › Stockage</button></span></div>' : '') +
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
+      '<button class="a-stat mine'+(S.filter.mine?' on':'')+'" data-mine="1"><b>'+S.dossiers.filter(function(d){ return d.agent_id === S.me; }).length+'</b><span>Mes dossiers</span></button>' +
       '<button class="a-stat warn'+(S.filter.todo?' on':'')+'" data-todo="1"><b>'+totalTodo+'</b><span>Documents à vérifier</span></button>' +
       '<button class="a-stat warn'+(S.filter.pay?' on':'')+'" data-pay="1"><b>'+totalPay+'</b><span>Paiements à confirmer</span></button>' + counts + '</div>' +
       '<div class="a-bar"><input id="q" type="search" placeholder="Rechercher : nom, n° de dossier, téléphone, e-mail…" value="'+esc(S.filter.q)+'"><button class="btn btn-line" id="reload">'+svg("arrow",16)+'Actualiser</button><button class="btn btn-line" id="export" title="Sauvegarde de tous les dossiers dans un fichier Excel">'+svg("doc",16)+'Exporter (Excel)</button><button class="btn btn-line" id="zipAll" title="Télécharge les documents des dossiers affichés, rangés par étudiant">'+svg("doc",16)+'Documents (ZIP)</button></div>' +
       '<div class="a-list" id="list"></div>';
     body.querySelectorAll("[data-step]").forEach(function(b){ b.onclick = function(){ S.filter.step = b.dataset.step; S.filter.todo = false; S.filter.pay = false; render(); }; });
     body.querySelector("[data-todo]").onclick = function(){ S.filter.todo = !S.filter.todo; S.filter.pay = false; S.filter.step = ""; render(); };
+    body.querySelector("[data-mine]").onclick = function(){ S.filter.mine = !S.filter.mine; render(); };
     body.querySelector("[data-pay]").onclick = function(){ S.filter.pay = !S.filter.pay; S.filter.todo = false; S.filter.step = ""; render(); };
     var q = document.getElementById("q"); q.oninput = function(){ S.filter.q = q.value; list(); };
     document.getElementById("reload").onclick = function(){ loadAll().then(render); };
@@ -318,6 +384,7 @@ window.addEventListener("DOMContentLoaded", function(){
       if (S.filter.step !== "" && String(d.step_id) !== String(S.filter.step)) return false;
       if (S.filter.todo && !todoCount(d.id)) return false;
       if (S.filter.pay && !S.pays.some(function(x){ return x.dossier_id === d.id && x.status === "declare"; })) return false;
+      if (S.filter.mine && d.agent_id !== S.me) return false;
       if (!q) return true;
       var p = d.profiles;
       return [d.numero, p.full_name, p.phone, p.email, d.destination, p.partner_code].join(" ").toLowerCase().indexOf(q) > -1;
@@ -334,7 +401,7 @@ window.addEventListener("DOMContentLoaded", function(){
         '<span class="a-badges">' + (d.submitted_at ? '<span class="p-badge ok">Soumis</span>' : '<span class="p-badge none">Non soumis</span>') +
         ('<span class="p-badge none">'+({ bourse: "Bourse", travail: "Travail", visa: "Visa" }[d.type_projet] || "Études")+'</span>') +
         (payState(d.id) ? '<span class="p-badge '+payState(d.id)[0]+'">'+payState(d.id)[1]+'</span>' : '') +
-        (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
+        (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + (d.agent_id ? '<span class="p-badge agent" title="Agent en charge">'+svg("user",12)+esc(prenomAgent(d.agent_id))+'</span>' : '<span class="p-badge none">Sans agent</span>') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
     }).join("");
     el.querySelectorAll(".a-row").forEach(function(b){ b.onclick = function(){ detail(b.dataset.id); }; });
   }
@@ -427,6 +494,9 @@ window.addEventListener("DOMContentLoaded", function(){
           (wa ? '<a target="_blank" rel="noopener" href="https://wa.me/'+wa+'">'+svg("wa",16)+'WhatsApp</a>' : '') +
           (p.email ? '<a href="mailto:'+esc(p.email)+'">'+svg("mail",16)+esc(p.email)+'</a>' : '') +
         '</div>' +
+        '<div class="ad-agent">'+svg("user",16)+'<label>Agent en charge<select id="agSel"><option value="">— Personne —</option>' +
+          S.agents.map(function(a){ return '<option value="'+a.id+'"'+(a.id === d.agent_id ? ' selected' : '')+'>'+esc(a.full_name || a.email)+(a.id === S.me ? ' (moi)' : '')+'</option>'; }).join("") + '</select></label>' +
+          (d.agent_id !== S.me ? '<button class="btn btn-line sm" id="agMe">Je m\'en charge</button>' : '') + '</div>' +
         '<div class="ad-flags">' +
           (d.submitted_at ? '<span class="p-badge ok">Soumis le '+fdate(d.submitted_at)+'</span>' : '<span class="p-badge none">Non soumis</span>') +
           (nTodo ? '<span class="p-badge wait">'+nTodo+' document'+(nTodo>1?'s':'')+' à vérifier</span>' : '') +
@@ -452,8 +522,13 @@ window.addEventListener("DOMContentLoaded", function(){
               '<div class="a-2"><label>Destination<input name="destination" value="'+esc(d.destination)+'"></label><label>Programme / établissement<input name="programme" value="'+esc(d.programme)+'"></label></div>' +
             '</details>' +
             '<button class="btn btn-t" type="submit">Enregistrer et prévenir le client</button></form></section>' +
-        '<section class="p-card"><h3 class="ad-h">Historique visible par le client</h3>' +
-          (evs.length ? '<ul class="p-hist">'+moreList(evs.map(function(e){ return '<li><span class="hd"></span><div><small>'+fdate(e.created_at,true)+'</small><b>'+esc(stepLabel(e.step_id) || "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>'; }), 5, "Voir l'historique plus ancien")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') +
+        '<section class="p-card"><h3 class="ad-h">Historique visible par le client</h3>' + (function(){
+            var rl = S.relances.filter(function(x){ return x.dossier_id === d.id; });
+            if (!rl.length) return '';
+            var K = { documents: "dossier non soumis", paiement: "paiement en attente", a_refaire: "document à renvoyer" };
+            return '<p class="ad-rel">'+svg("mail",15)+rl.length+' relance'+(rl.length > 1 ? 's' : '')+' automatique'+(rl.length > 1 ? 's' : '')+' envoyée'+(rl.length > 1 ? 's' : '')+' · dernière le '+fdate(rl[0].sent_at)+' ('+K[rl[0].kind]+')</p>';
+          })() +
+          (evs.length ? '<ul class="p-hist">'+moreList(evs.map(function(e){ return '<li><span class="hd"></span><div><small>'+fdate(e.created_at,true)+par(e.created_by)+'</small><b>'+esc(stepLabel(e.step_id) || "Mise à jour")+'</b>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>'; }), 5, "Voir l'historique plus ancien")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') +
         '</section></div>';
 
       // Onglet Documents
@@ -463,7 +538,7 @@ window.addEventListener("DOMContentLoaded", function(){
         (docs.length ? docs.map(function(x){
           return '<div class="ad-doc"><span class="fi">'+svg("doc",18)+'</span>' +
             '<div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+ST[x.status][0]+'">'+ST[x.status][1]+'</span>' +
-              '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+'</small>' +
+              '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+(x.reviewed_by && x.status !== "recu" ? ' · '+(x.status === "valide" ? 'validé' : 'à refaire')+' par '+esc(agentNom(x.reviewed_by)) : '')+'</small>' +
               (x.commentaire && x.status === "a_refaire" ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
             '<div class="ad-doc-a">' + (x.archived_at ? '<span class="p-badge none">Archivé le '+fdate(x.archived_at)+'</span>' : '<button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>') +
               (x.archived_at ? '' : (x.status !== "valide" ? '<button class="btn btn-t sm" data-ok="'+x.id+'">Valider</button>' : '') +
@@ -480,7 +555,7 @@ window.addEventListener("DOMContentLoaded", function(){
           '<p class="p-muted" style="font-size:.85rem">L\'étudiant le retrouve dans son espace, rubrique Documents, et reçoit un e-mail. Il peut le télécharger mais pas le supprimer.</p>' +
           (agDocs.length ? '<h4 class="ad-sub">Déjà envoyés</h4>' + agDocs.map(function(x){
             return '<div class="ad-doc"><span class="fi">'+svg("mail",18)+'</span><div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+(x.vu_at ? 'ok">Vu le '+fdate(x.vu_at) : 'none">Pas encore ouvert')+'</span>' +
-              '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · envoyé le '+fdate(x.uploaded_at, true)+'</small>' + (x.message ? '<em class="ad-agmsg">'+esc(x.message)+'</em>' : '') + '</div>' +
+              '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · envoyé le '+fdate(x.uploaded_at, true)+(x.created_by ? ' par '+esc(agentNom(x.created_by)) : '')+'</small>' + (x.message ? '<em class="ad-agmsg">'+esc(x.message)+'</em>' : '') + '</div>' +
               '<div class="ad-doc-a">' + (x.archived_at ? '<span class="p-badge none">Archivé</span>' : '<button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>') + '<button class="p-ic del" data-agrm="'+x.id+'" data-path="'+esc(x.file_path)+'" title="Retirer" aria-label="Retirer ce document">'+svg("x",16)+'</button></div></div>';
           }).join("") : '') + '</section>';
 
@@ -489,7 +564,7 @@ window.addEventListener("DOMContentLoaded", function(){
         '<section class="p-card"><h3 class="ad-h">Paiements</h3>' +
         (pays.length ? pays.map(function(x){
           return '<div class="ad-pay"><div class="ad-pay-t"><b>'+esc(x.libelle)+'</b><span class="p-badge '+PAY[x.status][0]+'">'+PAY[x.status][1]+'</span>' +
-            '<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at):'')+'</small></div>' +
+            '<small>Demandé le '+fdate(x.created_at)+(x.ref?' · Réf. : '+esc(x.ref):'')+(x.confirmed_at?' · Confirmé le '+fdate(x.confirmed_at)+(x.confirmed_by ? ' par '+esc(agentNom(x.confirmed_by)) : ''):'')+'</small></div>' +
             '<b class="ad-pay-m">'+fcfa(x.montant)+'</b>' +
             (x.status === "confirme" ? (function(){ var rc = agDocs.filter(function(y){ return y.paiement_id === x.id; })[0];
               return '<div class="ad-pay-a">' + (rc ? '<button class="btn btn-line sm" data-open="'+esc(rc.file_path)+'">'+svg("doc",15)+'Reçu '+esc(x.recu_numero || "")+'</button>' : '<button class="btn btn-t sm" data-mkrc="'+x.id+'">'+svg("doc",15)+'Établir et envoyer le reçu</button>') + '</div>'; })() : '') +
@@ -506,7 +581,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var vProfil = profilCard(p, d);
       var vNotes = '<section class="p-card"><h3 class="ad-h">Notes internes</h3><p class="p-muted" style="font-size:.85rem;margin:-4px 0 12px">Visibles par l\'équipe uniquement : le client ne les voit pas.</p>' +
         '<form id="fN" class="a-note-f"><input name="n" placeholder="Ajouter une note (appel, rendez-vous, relance…)" required><button class="btn btn-t sm" type="submit">Ajouter</button></form>' +
-        (notes.length ? '<ul class="a-notes">'+moreList(notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+'</small>'+esc(n.content)+'</li>'; }), 6, "Notes plus anciennes", "a-notes")+'</ul>' : '') + '</section>';
+        (notes.length ? '<ul class="a-notes">'+moreList(notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+par(n.created_by)+'</small>'+esc(n.content)+'</li>'; }), 6, "Notes plus anciennes", "a-notes")+'</ul>' : '') + '</section>';
 
       var V = { suivi: vSuivi, docs: vDocs, pay: vPay, profil: vProfil, notes: vNotes };
       body.innerHTML = (notice||"") + '<button class="p-link" id="back" style="margin-bottom:12px">← Retour à la liste</button>' + head + tabs + '<div class="ad-body">' + (V[DT.tab] || vSuivi) + '</div>';
@@ -570,6 +645,16 @@ window.addEventListener("DOMContentLoaded", function(){
         recu(x, d).then(function(n){ loadAll().then(function(){ DT.tab = "pay"; detail(id, alertBox("ok", "Reçu n° " + n + " envoyé dans l'espace de l'étudiant, qui est prévenu par e-mail.")); }); },
           function(e){ b.disabled = false; body.insertAdjacentHTML("afterbegin", alertBox("err", "Le reçu n'a pas pu être établi : " + errFr(e))); });
       }; });
+      function setAgent(aid, msg){
+        sb.from("dossiers").update({ agent_id: aid || null }).eq("id", d.id).then(function(r){
+          if (r.error) return body.insertAdjacentHTML("afterbegin", alertBox("err", errFr(r.error)));
+          loadAll().then(function(){ detail(id, alertBox("ok", msg)); });
+        });
+      }
+      var agSel = document.getElementById("agSel");
+      if (agSel) agSel.onchange = function(){ setAgent(agSel.value, agSel.value ? "Dossier confié à " + agentNom(agSel.value) + "." : "Plus aucun agent en charge de ce dossier."); };
+      var agMe = document.getElementById("agMe");
+      if (agMe) agMe.onclick = function(){ setAgent(S.me, "Vous êtes maintenant en charge de ce dossier."); };
       var fs = document.getElementById("fSend");
       if (fs) fs.sel.addEventListener("change", function(){
         var autre = fs.sel.value === "__autre", box = fs.querySelector(".ad-autre");
@@ -623,7 +708,7 @@ window.addEventListener("DOMContentLoaded", function(){
   }
 
   /* ---------- Réglages + journal des e-mails ---------- */
-  var KIND = { maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte", agence_document:"Agence : document renvoyé" };
+  var KIND = { relance:"Relance automatique", document_agence:"Document envoyé à l'étudiant", maj:"Mise à jour du dossier", doc_a_refaire:"Document à refaire", soumission:"Confirmation de soumission", paiement_demande:"Demande de paiement", paiement_confirme:"Paiement confirmé", agence_soumission:"Agence : dossier soumis", agence_paiement:"Agence : paiement déclaré", agence_alerte:"Agence : alerte", agence_document:"Agence : document renvoyé" };
   /* ---------- Annonces (bandeau, accueil, page Actualités) ---------- */
   var ACAT = { nouveaute:"Nouveauté", candidatures:"Candidatures ouvertes", rentree:"Rentrée", bourse:"Bourse", recrutement:"Recrutement", evenement:"Événement", formation:"Formation" };
   var AEDIT = null;
@@ -827,7 +912,7 @@ window.addEventListener("DOMContentLoaded", function(){
       if (r[0].error) throw r[0].error;
       var st = r[0].data, logs = r[1].data || [];
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
-      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["journal","E-mails envoyés"],["stockage","Stockage"]];
+      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["relances","Relances"],["journal","E-mails envoyés"],["stockage","Stockage"]];
       function sec(id, html){ return '<div class="ad-set" data-set="'+id+'"'+(SET_TAB===id?'':' hidden')+'>'+html+'</div>'; }
       var shown = logs.slice(0, LOG_N);
       var journal = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">E-mails envoyés par le site</h3>' +
@@ -852,6 +937,12 @@ window.addEventListener("DOMContentLoaded", function(){
             '<label>E-mail de l\'agence <small>reçoit les alertes (dossier soumis, paiement déclaré, document renvoyé)</small><input type="email" name="email" value="'+esc(st.agence_email)+'" required></label>' +
             '<label>Adresse du site <small>pour les liens dans les e-mails</small><input type="url" name="site" value="'+esc(st.site_url)+'" placeholder="https://…"></label>' +
           '</div></section>') +
+          sec("relances", '<section class="p-card"><h3 class="ad-h">Relances automatiques des étudiants</h3>' +
+            '<p class="p-muted" style="font-size:.88rem;margin:-4px 0 12px">Chaque matin, un e-mail de rappel part automatiquement aux étudiants dont le dossier n\'avance pas : dossier jamais soumis, paiement en attente, ou document à renvoyer. Les dossiers clôturés ne sont jamais relancés.</p>' +
+            '<label class="ad-check"><input type="checkbox" name="rel_on"'+(st.relance_active === false ? '' : ' checked')+'> Activer les relances automatiques</label>' +
+            '<div class="ad-fgrid"><label>Relancer après <small>jours sans avancée</small><input type="number" name="rel_j" min="2" max="60" value="'+(st.relance_jours || 7)+'" required></label>' +
+            '<label>Nombre maximum de relances <small>par motif et par dossier</small><input type="number" name="rel_max" min="1" max="10" value="'+(st.relance_max || 3)+'" required></label></div>' +
+            '<p class="p-muted" style="font-size:.85rem">Les relances envoyées apparaissent dans « E-mails envoyés » et dans l\'historique de chaque dossier.</p></section>') +
           '<div class="ad-save"'+(SET_TAB==="journal"||SET_TAB==="stockage"?' hidden':'')+'><button class="btn btn-t" type="submit">Enregistrer les réglages</button></div>' +
         '</form>' + sec("journal", journal) + sec("stockage", '<div id="stoBox"><div class="p-loading"><span class="spin big"></span>Calcul de l\'espace utilisé…</div></div>');
       stockageView();
@@ -864,7 +955,7 @@ window.addEventListener("DOMContentLoaded", function(){
       var f = document.getElementById("fS");
       f.addEventListener("submit", function(e){
         e.preventDefault();
-        sb.from("settings").update({ frais_montant: +f.frais.value, frais_bourse_etude: +f.fbe.value, frais_bourse_accomp: +f.fba.value, frais_visa: +f.fvisa.value, paiement_instructions: f.instr.value.trim(), agence_email: f.email.value.trim(), site_url: f.site.value.trim(), updated_at: new Date().toISOString() }).eq("id", 1).then(function(r){
+        sb.from("settings").update({ frais_montant: +f.frais.value, frais_bourse_etude: +f.fbe.value, frais_bourse_accomp: +f.fba.value, frais_visa: +f.fvisa.value, paiement_instructions: f.instr.value.trim(), agence_email: f.email.value.trim(), site_url: f.site.value.trim(), relance_active: f.rel_on.checked, relance_jours: Math.min(60, Math.max(2, +f.rel_j.value || 7)), relance_max: Math.min(10, Math.max(1, +f.rel_max.value || 3)), updated_at: new Date().toISOString() }).eq("id", 1).then(function(r){
           document.getElementById("sMsg").innerHTML = r.error ? alertBox("err", errFr(r.error)) : alertBox("ok", "Réglages enregistrés.");
         });
       });
