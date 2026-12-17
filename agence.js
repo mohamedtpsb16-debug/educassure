@@ -519,7 +519,7 @@ window.addEventListener("DOMContentLoaded", function(){
           }); }); }; });
       body.querySelectorAll("[data-mkrc]").forEach(function(b){ b.onclick = function(){
         var x = pays.filter(function(y){ return y.id === b.dataset.mkrc; })[0]; b.disabled = true; b.textContent = "Reçu en cours…";
-        recu(x, d).then(function(n){ loadAll().then(function(){ DT.tab = "pay"; detail(id, alertBox("ok", "Reçu n° " + n + " envoyé dans l'espace de l'étudiant.")); }); },
+        recu(x, d).then(function(n){ loadAll().then(function(){ DT.tab = "pay"; detail(id, alertBox("ok", "Reçu n° " + n + " envoyé dans l'espace de l'étudiant, qui est prévenu par e-mail.")); }); },
           function(e){ b.disabled = false; body.insertAdjacentHTML("afterbegin", alertBox("err", "Le reçu n'a pas pu être établi : " + errFr(e))); });
       }; });
       var fs = document.getElementById("fSend");
