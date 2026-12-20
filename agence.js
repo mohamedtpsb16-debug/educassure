@@ -38,7 +38,7 @@ window.addEventListener("DOMContentLoaded", function(){
   function loadAll(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
-      sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at,details_updated_by)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
+      sb.from("dossiers").select("*, profiles!dossiers_student_id_fkey!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at,details_updated_by)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
       sb.from("documents").select("id,dossier_id,status,doc_type,file_name,source,size_bytes,archived_at"),
       sb.from("paiements").select("id,dossier_id,status,montant,created_at,confirmed_at").neq("status","annule"),
       sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa,derniere_sauvegarde").single(),
