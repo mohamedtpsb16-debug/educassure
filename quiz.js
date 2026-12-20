@@ -7,6 +7,8 @@ window.addEventListener("DOMContentLoaded", function(){
   var NAMES_EN = { CN:"China", JP:"Japan", MY:"Malaysia", SG:"Singapore", IN:"India", TR:"Türkiye", AE:"Dubai", DE:"Germany", ES:"Spain", CH:"Switzerland", BE:"Belgium", HU:"Hungary", LU:"Luxembourg", FR:"France", CA:"Canada", MA:"Morocco", GH:"Ghana", KR:"South Korea", CY:"Cyprus", IT:"Italy", LT:"Lithuania", MT:"Malta", NL:"Netherlands", SN:"Senegal" };
   var PAGES = { CN:"chine", JP:"japon", MY:"malaisie", SG:"singapour", IN:"inde", TR:"turquie", AE:"dubai", DE:"allemagne", ES:"espagne", CH:"suisse", BE:"belgique", HU:"hongrie", LU:"luxembourg", FR:"france", CA:"canada", MA:"maroc", GH:"ghana", KR:"coree", CY:"chypre", IT:"italie", LT:"lituanie", MT:"malte", NL:"pays-bas", SN:"senegal" }, SUF = EN ? "-en" : "";
   function T(fr, en){ return EN ? en : fr; }
+  // Prochaine rentrée (septembre) : calculée automatiquement, pour que le test ne vieillisse pas
+  var RENTREE = (function(){ var d = new Date(); return d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear(); })();
 
   var Q = [
     { id:"niveau", q:T("Quel est votre niveau actuel ?","What is your current level?"), o:[
@@ -30,7 +32,7 @@ window.addEventListener("DOMContentLoaded", function(){
     { id:"cont", q:T("Un continent vous attire-t-il ?","Is there a continent you are drawn to?"), o:[
       ["asie",T("Asie et Moyen-Orient","Asia and the Middle East")],["europe",T("Europe","Europe")],["amerique",T("Amérique du Nord","North America")],["afrique",T("Afrique","Africa")],["any",T("Peu importe","No preference")] ]},
     { id:"depart", q:T("Quand souhaitez-vous partir ?","When would you like to leave?"), o:[
-      ["vite",T("Le plus tôt possible","As soon as possible")],["2027",T("Pour la rentrée 2027","For the 2027 intake")],["tard",T("Plus tard","Later")],["nsp",T("Je ne sais pas encore","I don't know yet")] ]}
+      ["vite",T("Le plus tôt possible","As soon as possible")],["2027",T("Pour la rentrée "+RENTREE,"For the "+RENTREE+" intake")],["tard",T("Plus tard","Later")],["nsp",T("Je ne sais pas encore","I don't know yet")] ]}
   ];
 
   // Profils indicatifs des destinations, utilisés seulement pour orienter les suggestions

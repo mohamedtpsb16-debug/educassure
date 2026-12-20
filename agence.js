@@ -38,18 +38,19 @@ window.addEventListener("DOMContentLoaded", function(){
   function loadAll(){
     return Promise.all([
       sb.from("steps").select("*").order("position"),
-      sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
+      sb.from("dossiers").select("*, profiles!inner(full_name,phone,email,role,partner_code,created_at,details,details_updated_at,details_updated_by)").eq("profiles.role","etudiant").order("updated_at",{ascending:false}),
       sb.from("documents").select("id,dossier_id,status,doc_type,file_name,source,size_bytes,archived_at"),
       sb.from("paiements").select("id,dossier_id,status,montant,created_at,confirmed_at").neq("status","annule"),
-      sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa").single(),
+      sb.from("settings").select("frais_montant,frais_bourse_etude,frais_bourse_accomp,frais_visa,derniere_sauvegarde").single(),
       sb.from("profiles").select("id,full_name,email").eq("role","agence").order("full_name"),
       sb.from("relances").select("dossier_id,kind,sent_at").order("sent_at",{ascending:false}),
       sb.from("dossier_events").select("dossier_id,step_id,created_at").order("created_at"),
-      sb.auth.getUser()
+      sb.auth.getUser(),
+      sb.from("notifications").select("id", { count: "exact", head: true }).eq("status","error").gte("created_at", new Date(Date.now() - 7 * 864e5).toISOString())
     ]).then(function(r){
       for (var i=0;i<r.length;i++) if (r[i].error) throw r[i].error;
       S.steps = r[0].data; S.dossiers = r[1].data; S.docs = r[2].data; S.pays = r[3].data; S.fees = r[4].data || {};
-      S.agents = r[5].data || []; S.relances = r[6].data || []; S.events = r[7].data || []; S.me = r[8].data && r[8].data.user ? r[8].data.user.id : null;
+      S.agents = r[5].data || []; S.relances = r[6].data || []; S.events = r[7].data || []; S.me = r[8].data && r[8].data.user ? r[8].data.user.id : null; S.mailErr = r[9].count || 0;
     });
   }
   // Numéro de l'étape dans le parcours du type de dossier (1, 2, 3…)
@@ -100,6 +101,8 @@ window.addEventListener("DOMContentLoaded", function(){
       var a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       a.download = "educassure-dossiers-" + new Date().toISOString().slice(0,10) + ".csv";
+      var now = new Date().toISOString(); if (S.fees) S.fees.derniere_sauvegarde = now;
+      sb.from("settings").update({ derniere_sauvegarde: now }).eq("id", 1).then(function(){});
       document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     });
   }
@@ -355,7 +358,10 @@ window.addEventListener("DOMContentLoaded", function(){
     var stoPct = Math.round(usedBytes() / QUOTA * 100);
     var totalPay = S.pays.filter(function(x){ return x.status === "declare"; }).length;
     var counts = S.steps.filter(function(s){ return String(S.filter.step) === String(s.id) || S.dossiers.some(function(d){ return d.step_id === s.id; }); }).map(function(s){ return '<button class="a-stat'+(String(S.filter.step)===String(s.id)?' on':'')+'" data-step="'+s.id+'"><b>'+S.dossiers.filter(function(d){ return d.step_id === s.id; }).length+'</b><span>'+esc(s.label)+'</span></button>'; }).join("");
-    body.innerHTML = (stoPct >= 70 ? '<div class="p-alert '+(stoPct >= 85 ? 'err' : 'info')+'">'+svg("info",18)+'<span>Stockage des documents utilisé à <b>'+stoPct+' %</b>. Pensez à archiver les dossiers clôturés. <button class="p-link" id="goSto">Ouvrir Réglages › Stockage</button></span></div>' : '') +
+    var sav = S.fees && S.fees.derniere_sauvegarde ? Math.floor((Date.now() - new Date(S.fees.derniere_sauvegarde)) / 864e5) : null;
+    var alertes = (S.mailErr ? '<div class="p-alert err">'+svg("mail",18)+'<span><b>'+S.mailErr+' e-mail'+(S.mailErr > 1 ? 's' : '')+' n\''+(S.mailErr > 1 ? 'ont' : 'a')+' pas pu partir</b> ces 7 derniers jours. Les étudiants ne sont peut-être plus prévenus (mot de passe Gmail changé ?). <button class="p-link" id="goMail">Voir les e-mails envoyés</button></span></div>' : '') +
+      (S.dossiers.length >= 3 && (sav === null || sav > 30) ? '<div class="p-alert info">'+svg("info",18)+'<span>'+(sav === null ? 'Aucune sauvegarde des dossiers enregistrée.' : 'Dernière sauvegarde il y a '+sav+' jours.')+' Pensez à faire « Exporter (Excel) » une fois par mois et à garder le fichier sur l\'ordinateur de l\'agence ou sur Google Drive.</span></div>' : '');
+    body.innerHTML = alertes + (stoPct >= 70 ? '<div class="p-alert '+(stoPct >= 85 ? 'err' : 'info')+'">'+svg("info",18)+'<span>Stockage des documents utilisé à <b>'+stoPct+' %</b>. Pensez à archiver les dossiers clôturés. <button class="p-link" id="goSto">Ouvrir Réglages › Stockage</button></span></div>' : '') +
       '<div class="a-stats"><button class="a-stat'+(S.filter.step===""&&!S.filter.todo&&!S.filter.pay?' on':'')+'" data-step=""><b>'+S.dossiers.length+'</b><span>Tous les dossiers</span></button>' +
       '<button class="a-stat mine'+(S.filter.mine?' on':'')+'" data-mine="1"><b>'+S.dossiers.filter(function(d){ return d.agent_id === S.me; }).length+'</b><span>Mes dossiers</span></button>' +
       '<button class="a-stat warn'+(S.filter.todo?' on':'')+'" data-todo="1"><b>'+totalTodo+'</b><span>Documents à vérifier</span></button>' +
@@ -369,6 +375,7 @@ window.addEventListener("DOMContentLoaded", function(){
     var q = document.getElementById("q"); q.oninput = function(){ S.filter.q = q.value; list(); };
     document.getElementById("reload").onclick = function(){ loadAll().then(render); };
     document.getElementById("export").onclick = function(){ exportDossiers(this); };
+    var gm = document.getElementById("goMail"); if (gm) gm.onclick = function(){ SET_TAB = "journal"; S.tab = "reglages"; render(); };
     var gs = document.getElementById("goSto"); if (gs) gs.onclick = function(){ SET_TAB = "stockage"; S.tab = "reglages"; render(); };
     document.getElementById("zipAll").onclick = function(){
       var rows = visibleRows(), btn = this;
@@ -459,7 +466,7 @@ window.addEventListener("DOMContentLoaded", function(){
 
   function detail(id, notice){
     var d = S.dossiers.filter(function(x){ return x.id === id; })[0]; if (!d) return;
-    if (DT.id !== id) { DT.id = id; DT.tab = "suivi"; }
+    if (DT.id !== id) { DT.id = id; DT.tab = "suivi"; DT.pedit = false; DT.dep = false; }
     var p = d.profiles, body = document.getElementById("aBody");
     body.innerHTML = '<div class="p-loading"><span class="spin big"></span>Chargement du dossier…</div>';
     Promise.all([
@@ -537,7 +544,7 @@ window.addEventListener("DOMContentLoaded", function(){
           '<span class="p-muted">'+(nTodo ? nTodo+' à vérifier · ' : '')+(nRedo ? nRedo+' à refaire chez le client' : 'Aucun en attente chez le client')+'</span></div>' +
         (docs.length ? docs.map(function(x){
           return '<div class="ad-doc"><span class="fi">'+svg("doc",18)+'</span>' +
-            '<div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+ST[x.status][0]+'">'+ST[x.status][1]+'</span>' +
+            '<div class="ad-doc-t"><b>'+esc(x.doc_type)+'</b> <span class="p-badge '+ST[x.status][0]+'">'+ST[x.status][1]+'</span>' + (x.created_by && x.created_by !== d.student_id && agentNom(x.created_by) ? ' <span class="p-badge agent">'+svg("user",12)+'Déposé par '+esc(agentNom(x.created_by))+'</span>' : '') +
               '<small>'+esc(x.file_name)+' · '+fsize(x.size_bytes)+' · '+fdate(x.uploaded_at, true)+(x.reviewed_by && x.status !== "recu" ? ' · '+(x.status === "valide" ? 'validé' : 'à refaire')+' par '+esc(agentNom(x.reviewed_by)) : '')+'</small>' +
               (x.commentaire && x.status === "a_refaire" ? '<em class="p-com">'+svg("info",14)+esc(x.commentaire)+'</em>' : '') + '</div>' +
             '<div class="ad-doc-a">' + (x.archived_at ? '<span class="p-badge none">Archivé le '+fdate(x.archived_at)+'</span>' : '<button class="btn btn-line sm" data-open="'+esc(x.file_path)+'">Ouvrir</button>') +
@@ -545,6 +552,27 @@ window.addEventListener("DOMContentLoaded", function(){
               (x.status !== "a_refaire" ? '<button class="btn btn-o sm" data-redo="'+x.id+'" data-type="'+esc(x.doc_type)+'">À refaire</button>' : '')) +
               '<button class="p-ic del" data-rm="'+x.id+'" data-path="'+esc(x.file_path)+'" data-type="'+esc(x.doc_type)+'" title="Supprimer" aria-label="Supprimer le document">'+svg("x",16)+'</button></div></div>';
         }).join("") : '<p class="p-muted">Aucun document déposé pour l\'instant.</p>') + '</section>' +
+        (function(){
+          var V = tp === "visa", REQd = (V ? CFG.documentsVisaObligatoires : CFG.documentsObligatoires) || [], OPTd = (V ? CFG.documentsVisaFacultatifs : CFG.documentsFacultatifs) || ["Autre document"];
+          function etat(t){
+            var mine = docs.filter(function(x){ return x.doc_type === t; });
+            if (mine.some(function(x){ return x.status === "valide"; })) return ["ok", "Validé"];
+            if (mine.some(function(x){ return x.status === "recu"; })) return ["wait", "À vérifier"];
+            if (mine.some(function(x){ return x.status === "a_refaire"; })) return ["redo", "À refaire"];
+            return ["none", "Manquant"];
+          }
+          function chip(t){ var e = etat(t); return '<li><span>'+esc(t)+'</span><span class="p-badge '+e[0]+'">'+e[1]+'</span></li>'; }
+          function opt(t){ var e = etat(t); return '<option value="'+esc(t)+'">'+esc(t)+' — '+e[1].toLowerCase()+'</option>'; }
+          return '<section class="p-card"><h3 class="ad-h">Pièces du dossier</h3>' +
+            '<div class="ad-pieces"><div><h4 class="ad-sub">À fournir maintenant</h4><ul class="ad-plist">'+REQd.map(chip).join("")+'</ul></div>' +
+            '<div><h4 class="ad-sub">À fournir ensuite</h4><ul class="ad-plist">'+OPTd.map(chip).join("")+'</ul></div></div>' +
+            '<details class="ad-more ad-dep"'+(DT.dep ? ' open' : '')+'><summary>'+svg("plus",16)+'Déposer un document pour l\'étudiant</summary>' +
+            '<p class="p-muted" style="font-size:.86rem">Pour un client qui vous apporte ses papiers ou préfère que vous le fassiez. Le document compte dans ses pièces et l\'étudiant le voit dans son espace. Les photos et les PDF lourds sont allégés automatiquement.</p>' +
+            '<form id="fDep" class="p-form"><div class="ad-fgrid"><label>Pièce<select name="piece" required><option value="">Choisir…</option><optgroup label="À fournir maintenant">'+REQd.map(opt).join("")+'</optgroup><optgroup label="À fournir ensuite">'+OPTd.map(opt).join("")+'</optgroup></select></label>' +
+            '<label>Fichier <small>PDF, JPG ou PNG · photo possible depuis le téléphone</small><input type="file" name="f" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" required></label></div>' +
+            '<label class="ad-check"><input type="checkbox" name="ok" checked> Marquer directement comme validé <small>(document vérifié à l\'agence)</small></label>' +
+            '<div id="depMsg"></div><button class="btn btn-t" type="submit">'+svg("doc",16)+'Déposer pour l\'étudiant</button></form></details></section>';
+        })() +
         '<section class="p-card"><h3 class="ad-h">Envoyer un document à l\'étudiant</h3>' +
           '<form id="fSend" class="p-form"><div class="ad-fgrid"><div class="ad-typ"><label>Type de document <small>suggestions pour un dossier '+esc((TYPE_NOM[tp] || "").toLowerCase())+'</small><select name="sel" required><option value="">Choisir…</option>' +
             AGT.t.filter(function(t){ return t !== "Autre document"; }).map(function(t){ return '<option>'+esc(t)+'</option>'; }).join("") + '<option value="__autre">Autre… (écrire le type)</option></select></label>' +
@@ -578,7 +606,14 @@ window.addEventListener("DOMContentLoaded", function(){
             '<input name="mt" type="number" min="500" step="500" placeholder="Montant (FCFA)" required><button class="btn btn-o sm" type="submit">Envoyer la demande</button></form>' +
           '<p class="p-muted" style="font-size:.85rem;margin:10px 0 0">Le client reçoit la demande et les consignes de paiement par e-mail.</p></section>';
 
-      var vProfil = profilCard(p, d);
+      var vProfil = DT.pedit ? (function(){
+          var P = window.EA_PROFIL, det = p.details || {};
+          return '<form id="fAP" class="cs-pform" novalidate><section class="p-card"><h3 class="ad-h">Profil de '+esc(p.full_name || "l'étudiant")+'</h3>' +
+            '<p class="p-muted" style="font-size:.86rem;margin:-4px 0 12px">Vous remplissez le profil à la place de l\'étudiant. Il le verra dans son espace, et l\'historique indiquera « Profil complété par l\'agence ».</p>' +
+            '<div class="cs-fgrid"><label><span>Nom et prénom</span><input name="__nom" maxlength="120" value="'+esc(p.full_name || "")+'"></label><label><span>Téléphone</span><input name="__tel" type="tel" maxlength="40" value="'+esc(p.phone || "")+'"></label></div></section>' +
+            P.sections(tp).map(function(sec){ return '<section class="p-card"><h3 class="ad-h">'+esc(sec.t)+'</h3><div class="cs-fgrid">'+sec.f.map(function(x){ return P.field(x, det[x.k], "ap_"); }).join("")+'</div></section>'; }).join("") +
+            '<div id="apMsg"></div><div class="cs-save"><button class="btn btn-o" type="submit">Enregistrer le profil</button><button class="btn btn-line" type="button" id="apCancel">Annuler</button></div></form>';
+        })() : '<div class="ad-pact"><button class="btn btn-line sm" id="apEdit">'+svg("doc",16)+((p.details && Object.keys(p.details).length) ? 'Modifier son profil' : 'Remplir son profil à sa place')+'</button>' + (p.details_updated_by && agentNom(p.details_updated_by) ? '<small class="p-muted">Dernière modification par '+esc(agentNom(p.details_updated_by))+'</small>' : '') + '</div>' + profilCard(p, d);
       var vNotes = '<section class="p-card"><h3 class="ad-h">Notes internes</h3><p class="p-muted" style="font-size:.85rem;margin:-4px 0 12px">Visibles par l\'équipe uniquement : le client ne les voit pas.</p>' +
         '<form id="fN" class="a-note-f"><input name="n" placeholder="Ajouter une note (appel, rendez-vous, relance…)" required><button class="btn btn-t sm" type="submit">Ajouter</button></form>' +
         (notes.length ? '<ul class="a-notes">'+moreList(notes.map(function(n){ return '<li><small>'+fdate(n.created_at,true)+par(n.created_by)+'</small>'+esc(n.content)+'</li>'; }), 6, "Notes plus anciennes", "a-notes")+'</ul>' : '') + '</section>';
@@ -655,6 +690,50 @@ window.addEventListener("DOMContentLoaded", function(){
       if (agSel) agSel.onchange = function(){ setAgent(agSel.value, agSel.value ? "Dossier confié à " + agentNom(agSel.value) + "." : "Plus aucun agent en charge de ce dossier."); };
       var agMe = document.getElementById("agMe");
       if (agMe) agMe.onclick = function(){ setAgent(S.me, "Vous êtes maintenant en charge de ce dossier."); };
+      var ape = document.getElementById("apEdit"); if (ape) ape.onclick = function(){ DT.pedit = true; DT.tab = "profil"; detail(id); };
+      var apc = document.getElementById("apCancel"); if (apc) apc.onclick = function(){ DT.pedit = false; detail(id); };
+      var fap = document.getElementById("fAP");
+      if (fap) fap.addEventListener("submit", function(e){
+        e.preventDefault();
+        var det = {}, nom = "", tel = "";
+        Array.prototype.forEach.call(fap.elements, function(el){ if (!el.name) return; if (el.name === "__nom") nom = el.value.trim(); else if (el.name === "__tel") tel = el.value.trim(); else det[el.name] = el.value.trim(); });
+        var b = fap.querySelector("[type=submit]"); b.disabled = true; b.textContent = "Enregistrement…";
+        sb.rpc("agence_maj_profil", { p_id: d.student_id, det: det, nom: nom, tel: tel }).then(function(r){
+          if (r.error) { b.disabled = false; b.textContent = "Enregistrer le profil"; document.getElementById("apMsg").innerHTML = alertBox("err", errFr(r.error)); return; }
+          var c = window.EA_PROFIL.completion(det, tp);
+          DT.pedit = false; DT.tab = "profil";
+          loadAll().then(function(){ detail(id, alertBox(c.done ? "ok" : "info", c.done ? "Profil enregistré et complet." : "Profil enregistré. Il reste : " + c.missing.join(", ") + ".")); });
+        });
+      });
+      var fdp = document.getElementById("fDep");
+      if (fdp) fdp.addEventListener("submit", function(e){
+        e.preventDefault();
+        var t = fdp.piece.value, f0 = fdp.f.files[0], btn = fdp.querySelector("[type=submit]"), m = document.getElementById("depMsg");
+        if (!t || !f0) return;
+        if (f0.size > 15 * 1024 * 1024) { m.innerHTML = alertBox("err", "Fichier trop lourd (plus de 15 Mo)."); return; }
+        btn.disabled = true; btn.textContent = "Préparation…";
+        var comp = window.EA_COMPRESS || function(x){ return Promise.resolve(x); };
+        comp(f0, function(i, n){ btn.textContent = "Optimisation (page " + i + "/" + n + ")…"; }).then(function(f){
+          if (f.size > 3 * 1024 * 1024) throw new Error("Ce fichier dépasse 3 Mo même après allègement. Scannez-le en qualité standard puis réessayez.");
+          btn.textContent = "Envoi…";
+          var safe = f.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80);
+          var path = d.student_id + "/" + Date.now() + "-" + safe, ok = fdp.ok.checked;
+          return sb.storage.from("documents").upload(path, f, { contentType: f.type || undefined, upsert: false }).then(function(r){
+            if (r.error) throw r.error;
+            var row = { dossier_id: d.id, student_id: d.student_id, doc_type: t, file_path: path, file_name: f.name, size_bytes: f.size, status: ok ? "valide" : "recu", source: "etudiant" };
+            if (ok) { row.reviewed_by = S.me; row.reviewed_at = new Date().toISOString(); }
+            return sb.from("documents").insert(row).then(function(r2){
+              if (r2.error) { sb.storage.from("documents").remove([path]); throw r2.error; }
+              var old = docs.filter(function(x){ return x.doc_type === t && x.status === "a_refaire"; });
+              if (!old.length) return;
+              return sb.from("documents").delete().in("id", old.map(function(x){ return x.id; })).then(function(){ return sb.storage.from("documents").remove(old.map(function(x){ return x.file_path; })); });
+            });
+          });
+        }).then(function(){
+          DT.dep = true; DT.tab = "docs";
+          loadAll().then(function(){ detail(id, alertBox("ok", "« " + t + " » déposé dans le dossier de l'étudiant" + (fdp.ok.checked ? " et validé." : "."))); });
+        }).catch(function(e2){ btn.disabled = false; btn.textContent = "Déposer pour l'étudiant"; m.innerHTML = alertBox("err", errFr(e2)); });
+      });
       var fs = document.getElementById("fSend");
       if (fs) fs.sel.addEventListener("change", function(){
         var autre = fs.sel.value === "__autre", box = fs.querySelector(".ad-autre");

@@ -30,7 +30,7 @@
   function projet(bourse){ return { t: bourse ? "Projet de bourse" : "Projet d'études", f: [
     { k: "niveau_vise", l: "Niveau visé", type: "select", o: ["Licence (Bachelor)", "Master", "Doctorat", "Année de langue / préparatoire", "Formation professionnelle"], req: 1 },
     { k: "domaine", l: "Domaine d'études souhaité", req: 1, ph: "Ex. : informatique, médecine, gestion" },
-    { k: "rentree", l: "Rentrée souhaitée", req: 1, ph: "Ex. : septembre 2027" },
+    { k: "rentree", l: "Rentrée souhaitée", req: 1, ph: "Ex. : septembre " + (new Date().getMonth() >= 6 ? new Date().getFullYear() + 1 : new Date().getFullYear()) },
     { k: "anglais", l: "Niveau d'anglais", type: "select", o: NIV.concat(["Test passé (IELTS, TOEFL, Duolingo…)"]), req: 1 }
   ].concat(bourse ? [
     { k: "bourses", l: "Bourses qui vous intéressent", ph: "Ex. : Türkiye Burslari, CSC (Chine)…" },
@@ -88,7 +88,18 @@
     sections(type).forEach(function(s){ s.f.forEach(function(x){ if (x.req) { req.push(x); if (!String(details[x.k] || "").trim()) miss.push(x.l); } }); });
     return { pct: req.length ? Math.round((req.length - miss.length) / req.length * 100) : 100, missing: miss, done: !miss.length };
   }
-  window.EA_PROFIL = { sections: sections, completion: completion };
+  function e(t){ return String(t == null ? "" : t).replace(/[&<>"']/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]; }); }
+  // Champ de formulaire (partagé espace client / espace agence)
+  function field(x, val, pre){
+    var id = (pre || "pf_") + x.k, v = e(val || ""), req = x.req ? " required" : "";
+    var lab = '<span>'+e(x.l)+(x.req ? '' : ' <small>facultatif</small>')+'</span>'+(x.h ? '<small>'+e(x.h)+'</small>' : '');
+    var inp;
+    if (x.type === "select") inp = '<select id="'+id+'" name="'+x.k+'"'+req+'><option value="">Choisir…</option>'+x.o.map(function(o){ return '<option'+(o===val?' selected':'')+'>'+e(o)+'</option>'; }).join("")+'</select>';
+    else if (x.type === "textarea") inp = '<textarea id="'+id+'" name="'+x.k+'" rows="3" maxlength="1000" placeholder="'+e(x.ph||"")+'">'+v+'</textarea>';
+    else inp = '<input id="'+id+'" name="'+x.k+'" type="'+(x.type==="number"?"text":(x.type||"text"))+'"'+(x.type==="number"?' inputmode="numeric" maxlength="4"':' maxlength="160"')+' value="'+v+'" placeholder="'+e(x.ph||"")+'"'+req+'>';
+    return '<label for="'+id+'"'+(x.type==="textarea"?' class="cs-wide"':'')+'>'+lab+inp+'</label>';
+  }
+  window.EA_PROFIL = { sections: sections, completion: completion, field: field };
 })();
 
 /* Fenêtre de confirmation intégrée au site (remplace confirm/prompt, bloqués par certains navigateurs).
