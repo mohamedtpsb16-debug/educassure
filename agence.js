@@ -271,9 +271,11 @@ window.addEventListener("DOMContentLoaded", function(){
     var p = d.profiles || {}, num;
     return sb.rpc("attribuer_recu", { p_id: pay.id }).then(function(r){
       if (r.error) throw r.error; num = r.data;
-      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), fileData("entete-a4.jpg"), cachetData(), logoData()]);
+      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), fileData("entete-a4.jpg"), cachetData(), logoData(),
+        sb.from("paiements").select("recu_code").eq("id", pay.id).single().then(function(q){ return q.data && q.data.recu_code; }, function(){ return null; }),
+        loadScript("qrcode.js", function(){ return !!window.qrcode; }).then(function(){ return true; }, function(){ return false; })]);
     }).then(function(x){
-      var fond = x[1], cachet = x[2], logo = x[3];
+      var fond = x[1], cachet = x[2], logo = x[3], code = x[4], qrOk = x[5] && window.qrcode;
       var doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true }), T = [12, 124, 144], O = [238, 132, 52], G = [90, 108, 113], K = [24, 52, 59];
       doc.setProperties({ title: "Reçu " + num + " - Educ'Assure" });
       var y0 = 0;
@@ -305,6 +307,23 @@ window.addEventListener("DOMContentLoaded", function(){
         doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(K[0], K[1], K[2]);
         doc.text("Ouagadougou, le " + dCourte(pay.confirmed_at), 192, sy, { align: "right" });
         doc.setFont("helvetica", "bold"); doc.text("Pour Educ'Assure, la Direction", 192, sy + 6, { align: "right" });
+        // QR code de vérification (page publique verifier.html : numéro + code secret)
+        if (code && qrOk) {
+          var base = location.href.split("#")[0].split("?")[0].replace(/[^\/]*$/, "");
+          var url = base + "verifier.html?n=" + encodeURIComponent(num) + "&c=" + encodeURIComponent(code);
+          try {
+            var qr = window.qrcode(0, "M"); qr.addData(url); qr.make();
+            var nm = qr.getModuleCount(), qs = 26, cell = qs / nm, qx = 18, qy = sy + 9;
+            doc.setFillColor(255, 255, 255); doc.rect(qx - 1.5, qy - 1.5, qs + 3, qs + 3, "F");
+            doc.setFillColor(24, 52, 59);
+            for (var rr = 0; rr < nm; rr++) for (var cc = 0; cc < nm; cc++) if (qr.isDark(rr, cc)) doc.rect(qx + cc * cell, qy + rr * cell, cell + 0.02, cell + 0.02, "F");
+            doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(K[0], K[1], K[2]);
+            doc.text("Vérifier ce reçu", qx + qs + 4, qy + 5);
+            doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(G[0], G[1], G[2]);
+            doc.text(doc.splitTextToSize("Scannez le QR code ou rendez-vous sur la page « Vérifier un reçu » du site d'Educ'Assure.", 46), qx + qs + 4, qy + 10);
+            doc.setFont("helvetica", "bold"); doc.setTextColor(K[0], K[1], K[2]); doc.text("Code : " + code, qx + qs + 4, qy + 24);
+          } catch(e) {}
+        }
         if (cachet) { var cw = 66, ch = cw * cachet.h / cachet.w; if (ch > 46) { ch = 46; cw = ch * cachet.w / cachet.h; } doc.addImage(cachet.d, "PNG", 192 - cw, sy + 9, cw, ch, "cachet", "FAST"); }
         doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(G[0], G[1], G[2]);
         doc.text("Reçu établi électroniquement par Educ'Assure.", 18, 255);
@@ -375,6 +394,13 @@ window.addEventListener("DOMContentLoaded", function(){
       return '<div class="st-bar"'+(x[2] ? ' data-st-open="'+x[2]+'"' : '')+'><span class="st-l">'+esc(x[0])+'</span><span class="st-t"><i style="width:'+Math.max(2, Math.round(x[1] / max * 100))+'%"></i></span><b>'+(x[3] != null ? x[3] : x[1])+'</b></div>';
     }).join("") + '</div>';
   }
+  // Alerte passeport (dossiers en cours uniquement)
+  function ppAlerte(d){
+    var lastStep = S.steps.length ? S.steps[S.steps.length - 1].id : null;
+    if (!d || d.step_id === lastStep || !window.EA_PROFIL || !EA_PROFIL.passeport) return null;
+    return EA_PROFIL.passeport((d.profiles || {}).details);
+  }
+  function ppTexte(a){ return a.k === "expire" ? "Passeport expiré" + (a.d ? " depuis le " + fdate(a.d) : "") : "Passeport valable moins d'un an" + (a.d ? " (jusqu'au " + fdate(a.d) + ")" : ""); }
   function statsView(){
     var body = document.getElementById("aBody"), now = new Date(), y = now.getFullYear(), m = now.getMonth();
     var lastStep = S.steps.length ? S.steps[S.steps.length - 1].id : null;
@@ -400,6 +426,9 @@ window.addEventListener("DOMContentLoaded", function(){
     var parEtape = S.steps.filter(function(st){ return st.id !== lastStep; }).map(function(st){ return [st.label, ouverts.filter(function(d){ return d.step_id === st.id; }).length]; }).filter(function(x){ return x[1]; });
     var parAgent = S.agents.map(function(a){ return [a.full_name || a.email, ouverts.filter(function(d){ return d.agent_id === a.id; }).length]; }).filter(function(x){ return x[1]; });
     var sans = ouverts.filter(function(d){ return !d.agent_id; }).length; if (sans) parAgent.push(["Sans agent", sans]);
+    var src = {}; S.dossiers.forEach(function(d){ var det = (d.profiles || {}).details || {}; var k = det.source || ((d.profiles || {}).partner_code ? "Lycée ou établissement partenaire" : ""); if (k) src[k] = (src[k] || 0) + 1; });
+    var parSource = Object.keys(src).map(function(k){ return [k, src[k]]; }).sort(function(a, b){ return b[1] - a[1]; });
+    var pps = ouverts.filter(function(d){ return ppAlerte(d); });
     // Dossiers qui n'avancent plus
     var lastAct = {}; (S.events || []).forEach(function(e){ lastAct[e.dossier_id] = e.created_at; });
     var stagn = ouverts.map(function(d){ var t = lastAct[d.id] || d.created_at; return [d, Math.floor((now - new Date(t)) / 864e5)]; })
@@ -418,6 +447,9 @@ window.addEventListener("DOMContentLoaded", function(){
         '<section class="p-card"><h3 class="ad-h">Par type de dossier</h3>' + (parType.length ? barres(parType) : '<p class="p-muted">—</p>') +
           '<h3 class="ad-h st-h2">Destinations les plus demandées</h3>' + (parDest.length ? barres(parDest) : '<p class="p-muted">—</p>') + '</section>' +
         '<section class="p-card"><h3 class="ad-h">Dossiers en cours par agent</h3>' + (parAgent.length ? barres(parAgent) : '<p class="p-muted">—</p>') + '</section>' +
+        '<section class="p-card"><h3 class="ad-h">Comment les clients nous ont connus <small class="p-muted">(tous les dossiers)</small></h3>' + (parSource.length ? barres(parSource) : '<p class="p-muted">Pas encore de réponse : la question est posée à la fin du profil de l\'étudiant.</p>') + '</section>' +
+        '<section class="p-card"><h3 class="ad-h">Passeports à renouveler <small class="p-muted">(expirés ou valables moins d\'un an)</small></h3>' +
+          (pps.length ? '<div class="st-list">' + pps.map(function(d){ var a = ppAlerte(d), p = d.profiles || {}; return '<button class="st-row" data-st-open="'+d.id+'"><span><b>'+esc(p.full_name || d.numero)+'</b><small>'+esc(d.numero)+' · '+esc(ppTexte(a))+'</small></span><em class="ad-alert-pp">'+(a.k === "expire" ? "Expiré" : "À renouveler")+'</em></button>'; }).join("") + '</div>' : '<p class="p-muted">Aucun pour l\'instant.</p>') + '</section>' +
       '</div><p class="p-muted st-note">Chiffres calculés à partir des dossiers et des paiements enregistrés dans l\'espace agence. Les dossiers clôturés ne sont pas comptés dans « en cours ».</p>';
     body.querySelectorAll("button[data-st-open]").forEach(function(b){ b.onclick = function(){ S.tab = "dossiers"; root.querySelectorAll(".a-tabs button").forEach(function(t){ t.classList.toggle("on", t.dataset.tab === "dossiers"); }); detail(b.dataset.stOpen); }; });
   }
@@ -483,7 +515,7 @@ window.addEventListener("DOMContentLoaded", function(){
         '<span class="a-badges">' + (d.submitted_at ? '<span class="p-badge ok">Soumis</span>' : '<span class="p-badge none">Non soumis</span>') +
         ('<span class="p-badge none">'+({ bourse: "Bourse", travail: "Travail", visa: "Visa" }[d.type_projet] || "Études")+'</span>') +
         (payState(d.id) ? '<span class="p-badge '+payState(d.id)[0]+'">'+payState(d.id)[1]+'</span>' : '') +
-        (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + (d.agent_id ? '<span class="p-badge agent" title="Agent en charge">'+svg("user",12)+esc(prenomAgent(d.agent_id))+'</span>' : '<span class="p-badge none">Sans agent</span>') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
+        (t ? '<span class="p-badge wait">'+t+' à vérifier</span>' : '') + (ppAlerte(d) ? '<span class="p-badge redo" title="'+esc(ppTexte(ppAlerte(d)))+'">'+(ppAlerte(d).k === "expire" ? 'Passeport expiré' : 'Passeport à renouveler')+'</span>' : '') + (d.agent_id ? '<span class="p-badge agent" title="Agent en charge">'+svg("user",12)+esc(prenomAgent(d.agent_id))+'</span>' : '<span class="p-badge none">Sans agent</span>') + '</span>' + '<small class="a-date">'+fdate(d.updated_at)+'</small></button>';
     }).join("");
     el.querySelectorAll(".a-row").forEach(function(b){ b.onclick = function(){ detail(b.dataset.id); }; });
   }
@@ -583,6 +615,7 @@ window.addEventListener("DOMContentLoaded", function(){
           (d.submitted_at ? '<span class="p-badge ok">Soumis le '+fdate(d.submitted_at)+'</span>' : '<span class="p-badge none">Non soumis</span>') +
           (nTodo ? '<span class="p-badge wait">'+nTodo+' document'+(nTodo>1?'s':'')+' à vérifier</span>' : '') +
           (pDecl ? '<span class="p-badge redo">Paiement à confirmer</span>' : '') +
+          (ppAlerte(d) ? '<span class="p-badge redo">'+esc(ppTexte(ppAlerte(d)))+'</span>' : '') +
           '<span class="p-badge none">Inscrit le '+fdate(p.created_at)+'</span>' +
           (p.partner_code ? '<span class="p-badge none">Partenaire '+esc(p.partner_code)+'</span>' : '') +
         '</div>' +

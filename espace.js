@@ -303,6 +303,7 @@ window.addEventListener("DOMContentLoaded", function(){
     return '<div class="cs-hello"><p>Bonjour,</p><h1>'+esc(first)+'</h1><div class="cs-pills"><span>'+esc(TYPE_LBL[d.type_projet] || "Études à l'étranger")+'</span>'+(d.destination ? '<span>'+esc(d.destination)+'</span>' : '')+(d.programme ? '<span>'+esc(d.programme)+'</span>' : '')+'</div></div>' +
       '<div class="cs-cols"><div class="cs-col">' +
         '<section class="cs-act '+a.tone+'"><p class="cs-k">'+a.k+'</p><h2>'+esc(a.t)+'</h2>'+(a.amt ? '<p class="cs-amt">'+a.amt+'</p>' : '')+(a.btn ? '<button class="btn btn-o" data-go="'+a.go+'">'+a.btn+'</button>' : '')+'<p class="cs-note">'+a.note+'</p></section>' +
+        ppAlert() +
         progress() +
       '</div><div class="cs-col">' +
         '<div class="cs-quick">' +
@@ -313,6 +314,16 @@ window.addEventListener("DOMContentLoaded", function(){
         '<section class="cs-card"><div class="cs-h"><h2>Derniers messages de l\'agence</h2>'+(state.events.length > 3 ? '<button class="p-link" data-go="msg">Voir tout</button>' : '')+'</div>' +
           (evs.length ? '<ul class="cs-msgs">'+evs.map(msgLi).join("")+'</ul>' : '<p class="p-muted">Aucun message pour l\'instant.</p>') + '</section>' +
       '</div></div>';
+  }
+  // Rappel si le passeport est expiré ou valable moins d'un an (dossier en cours)
+  function ppAlert(){
+    var st = state.steps, d = state.dossier;
+    if (!window.EA_PROFIL || !EA_PROFIL.passeport || (st.length && d.step_id === st[st.length - 1].id)) return "";
+    var a = EA_PROFIL.passeport(state.profile.details); if (!a) return "";
+    var dt = a.d ? fdate(a.d) : "";
+    var t = a.k === "expire" ? "<b>Votre passeport est expiré" + (dt ? " depuis le <span>" + dt + "</span>" : "") + ".</b> Lancez son renouvellement dès que possible : il est indispensable pour la demande de visa."
+      : (dt ? "<b>Votre passeport est valable jusqu'au <span>" + dt + "</span>.</b> La plupart des ambassades exigent un passeport valable pendant tout le séjour : pensez à le renouveler à temps." : "<b>Votre passeport est expiré ou bientôt expiré.</b> Pensez à lancer son renouvellement dès maintenant : il est indispensable pour la demande de visa.");
+    return '<div class="p-alert '+(a.k === "expire" ? "err" : "info")+' cs-pp">'+svg("info",18)+'<span>'+t+'</span></div>';
   }
   function tile(v, ic, t, sub, warn){
     return '<button class="cs-tile'+(warn ? ' warn' : '')+'" data-go="'+v+'"><span class="cs-ti">'+svg(ic,20)+'</span><b>'+t+'</b><span class="cs-ts">'+sub+'</span><em>Ouvrir '+svg("arrow",14)+'</em></button>';

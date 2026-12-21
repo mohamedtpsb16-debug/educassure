@@ -99,7 +99,21 @@
     else inp = '<input id="'+id+'" name="'+x.k+'" type="'+(x.type==="number"?"text":(x.type||"text"))+'"'+(x.type==="number"?' inputmode="numeric" maxlength="4"':' maxlength="160"')+' value="'+v+'" placeholder="'+e(x.ph||"")+'"'+req+'>';
     return '<label for="'+id+'"'+(x.type==="textarea"?' class="cs-wide"':'')+'>'+lab+inp+'</label>';
   }
-  window.EA_PROFIL = { sections: sections, completion: completion, field: field };
+  // Validité du passeport : la plupart des ambassades exigent un passeport valable pendant tout le séjour (souvent + 6 mois)
+  function passeport(det){
+    det = det || {};
+    var v = String(det.passeport || ""), raw = det.passeport_exp, d = raw ? new Date(raw + "T12:00:00") : null;
+    if (/^Non$|Demande en cours/.test(v)) return null;
+    if (d && !isNaN(d)) {
+      var now = new Date(), lim = new Date(); lim.setMonth(lim.getMonth() + 12);
+      if (d < now) return { k: "expire", d: d };
+      if (d < lim) return { k: "bientot", d: d };
+      return null;
+    }
+    if (/expiré/.test(v)) return { k: "bientot", d: null };
+    return null;
+  }
+  window.EA_PROFIL = { sections: sections, completion: completion, field: field, passeport: passeport };
 })();
 
 /* Fenêtre de confirmation intégrée au site (remplace confirm/prompt, bloqués par certains navigateurs).
