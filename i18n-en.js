@@ -48,19 +48,36 @@
     var el = node.parentNode; if (!el || !el.closest || !el.closest("[data-mt]")) return;
     var v = node.nodeValue, k = String(o).trim();
     if (!french(v) || !french(k)) return;
-    mt(k, function(t){ if (node.nodeValue === v) { node.__mtOk = t; node.nodeValue = String(o).replace(k, t); } });
+    mt(k, function(t){ if (!stopped && node.nodeValue === v) { node.__mtOk = t; node.nodeValue = String(o).replace(k, t); } });
   }
   window.EA_T = T;
   var ATTRS = ["placeholder","title","aria-label","label"];
   function walk(node){
-    if (node.nodeType === 3) { if (node.__mtOk && node.nodeValue.trim() === node.__mtOk) return; var o = node.nodeValue, v = T(o); if (v !== o) node.nodeValue = v; auto(node, o); return; }
+    if (stopped) return;
+    if (node.nodeType === 3) { if (node.__mtOk && node.nodeValue.trim() === node.__mtOk) return; var o = node.nodeValue, v = T(o); if (v !== o) { if (!guard(node)) return; node.nodeValue = v; } auto(node, o); return; }
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "STYLE") return;
     ATTRS.forEach(function(a){ if (node.hasAttribute && node.hasAttribute(a)) { var v = T(node.getAttribute(a)); if (v !== node.getAttribute(a)) node.setAttribute(a, v); } });
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
+  /* Garde-fou : si le navigateur traduit lui-même la page (Edge, Chrome…), on s'efface pour ne pas
+     se renvoyer les textes à l'infini (page figée). Une limite par texte et par seconde protège aussi des autres cas. */
+  var stopped = false, win = 0, winT = Date.now();
+  function foreign(){
+    var h = document.documentElement;
+    return /translated-(ltr|rtl)/.test(h.className) || h.hasAttribute("_msthash") || h.hasAttribute("_msttexthash") || (h.lang && h.lang.toLowerCase().indexOf("en") !== 0) || !!document.querySelector("[_msttexthash],[_msthash],font[style*='vertical-align: inherit']");
+  }
+  function guard(n){
+    if (stopped) return false;
+    var now = Date.now(); if (now - winT > 2000) { winT = now; win = 0; }
+    if (++win > 1500 || foreign()) { stopped = true; obs.disconnect(); return false; }
+    if (n) { n.__k = (n.__k || 0) + 1; if (n.__k > 3) return false; }
+    return true;
+  }
   var obs = new MutationObserver(function(list){
+    if (!guard()) return;
     list.forEach(function(m){
-      if (m.type === "characterData") { var nd = m.target; if (nd.__mtOk && nd.nodeValue.trim() === nd.__mtOk) return; var o = nd.nodeValue, v = T(o); if (v !== o) nd.nodeValue = v; auto(nd, o); }
+      if (stopped) return;
+      if (m.type === "characterData") { var nd = m.target; if (nd.__mtOk && nd.nodeValue.trim() === nd.__mtOk) return; var o = nd.nodeValue, v = T(o); if (v !== o) { if (!guard(nd)) return; nd.nodeValue = v; } auto(nd, o); }
       else m.addedNodes.forEach(walk);
     });
   });
