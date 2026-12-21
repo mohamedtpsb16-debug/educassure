@@ -304,7 +304,7 @@ window.addEventListener("DOMContentLoaded", function(){
         var sy = Math.min(Math.max(y + 14, 178), 206);
         doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(K[0], K[1], K[2]);
         doc.text("Ouagadougou, le " + dCourte(pay.confirmed_at), 192, sy, { align: "right" });
-        doc.setFont("helvetica", "bold"); doc.text("Pour Educ'Assure, la Directrice Générale", 192, sy + 6, { align: "right" });
+        doc.setFont("helvetica", "bold"); doc.text("Pour Educ'Assure, la Direction", 192, sy + 6, { align: "right" });
         if (cachet) { var cw = 66, ch = cw * cachet.h / cachet.w; if (ch > 46) { ch = 46; cw = ch * cachet.w / cachet.h; } doc.addImage(cachet.d, "PNG", 192 - cw, sy + 9, cw, ch, "cachet", "FAST"); }
         doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(G[0], G[1], G[2]);
         doc.text("Reçu établi électroniquement par Educ'Assure.", 18, 255);
