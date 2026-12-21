@@ -213,12 +213,65 @@ window.addEventListener("DOMContentLoaded", function(){
       return new Promise(function(res){ var f = new FileReader(); f.onload = function(){ res(f.result); }; f.onerror = function(){ res(null); }; f.readAsDataURL(b); });
     }).catch(function(){ return null; });
   }
+  // Cachet et signature : fichier privé (lisible par l'agence seulement, jamais publié sur le site)
+  var CACHET = "_interne/cachet-signature.png";
+  function cachetData(){
+    return sb.storage.from("documents").download(CACHET).then(function(r){
+      if (r.error || !r.data) return null;
+      return new Promise(function(res){ var f = new FileReader(); f.onload = function(){ var im = new Image(); im.onload = function(){ res({ d: f.result, w: im.naturalWidth, h: im.naturalHeight }); }; im.onerror = function(){ res(null); }; im.src = f.result; }; f.onerror = function(){ res(null); }; f.readAsDataURL(r.data); });
+    }).catch(function(){ return null; });
+  }
+  // Prépare l'image du cachet : fond blanc rendu transparent, recadrée, 700 px maximum
+  function prepCachet(file){
+    return new Promise(function(res, rej){
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function(){
+        try {
+          var k = Math.min(1, 700 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
+          var c = document.createElement("canvas"); c.width = w; c.height = h; var g = c.getContext("2d"); g.drawImage(im, 0, 0, w, h);
+          var data = g.getImageData(0, 0, w, h), px = data.data, x0 = w, y0 = h, x1 = 0, y1 = 0;
+          for (var i = 0; i < px.length; i += 4) {
+            var l = (px[i] + px[i + 1] + px[i + 2]) / 3, a = Math.max(0, Math.min(1, (238 - l) / 150));
+            px[i + 3] = Math.round(a * (px[i + 3] / 255) * 255);
+            if (px[i + 3] > 30) { var pxi = (i / 4) % w, pyi = Math.floor(i / 4 / w); if (pxi < x0) x0 = pxi; if (pxi > x1) x1 = pxi; if (pyi < y0) y0 = pyi; if (pyi > y1) y1 = pyi; }
+          }
+          if (x1 <= x0 || y1 <= y0) return rej(new Error("Image vide : choisissez une photo nette du cachet et de la signature sur fond blanc."));
+          g.putImageData(data, 0, 0);
+          var o = document.createElement("canvas"); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext("2d").drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+          o.toBlob(function(b){ URL.revokeObjectURL(url); b ? res(b) : rej(new Error("Conversion impossible.")); }, "image/png");
+        } catch(e) { rej(e); }
+      };
+      im.onerror = function(){ rej(new Error("Ce fichier n'est pas une image lisible (PNG ou JPG).")); };
+      im.src = url;
+    });
+  }
+  function cachetView(){
+    var box = document.getElementById("cachBox"); if (!box) return;
+    cachetData().then(function(c){
+      box.innerHTML = '<section class="p-card"><h3 class="ad-h">Cachet et signature des reçus</h3>' +
+        '<p class="p-muted" style="font-size:.88rem;margin:-4px 0 12px">Les reçus de paiement sont établis sur le papier à en-tête d\'Educ\'Assure, avec ce cachet et cette signature en bas à droite. L\'image est conservée en privé : seule l\'équipe de l\'agence y a accès, elle n\'est jamais publiée sur le site.</p>' +
+        (c ? '<div class="ad-cachet"><img src="'+c.d+'" alt="Cachet et signature actuels"></div>' : '<div class="p-alert err">'+svg("info",18)+'<span>Aucun cachet enregistré : les reçus partent sans cachet ni signature.</span></div>') +
+        '<form id="fCach" class="p-form" style="margin-top:14px"><label>'+(c ? 'Remplacer par une nouvelle image' : 'Ajouter le cachet et la signature')+'<small>Photo ou scan sur fond blanc (PNG ou JPG). Le fond blanc est retiré automatiquement.</small><input type="file" name="f" accept="image/png,image/jpeg" required></label>' +
+        '<button class="btn btn-t" type="submit">Enregistrer</button></form><div id="cachMsg"></div></section>';
+      var f = document.getElementById("fCach");
+      f.onsubmit = function(e){
+        e.preventDefault(); var file = f.f.files[0], b = f.querySelector("[type=submit]"); if (!file) return;
+        b.disabled = true; b.textContent = "Enregistrement…";
+        prepCachet(file).then(function(blob){
+          return sb.storage.from("documents").upload(CACHET, blob, { contentType: "image/png", upsert: true });
+        }).then(function(r){ if (r && r.error) throw r.error; cachetView(); }).catch(function(err){
+          b.disabled = false; b.textContent = "Enregistrer";
+          document.getElementById("cachMsg").innerHTML = alertBox("err", errFr(err));
+        });
+      };
+    });
+  }
   // Établit le reçu PDF d'un paiement confirmé (papier à en-tête, cachet et signature) et le dépose dans l'espace de l'étudiant
   function recu(pay, d){
     var p = d.profiles || {}, num;
     return sb.rpc("attribuer_recu", { p_id: pay.id }).then(function(r){
       if (r.error) throw r.error; num = r.data;
-      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), fileData("entete-a4.jpg"), fileData("cachet-signature.png"), logoData()]);
+      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), fileData("entete-a4.jpg"), cachetData(), logoData()]);
     }).then(function(x){
       var fond = x[1], cachet = x[2], logo = x[3];
       var doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true }), T = [12, 124, 144], O = [238, 132, 52], G = [90, 108, 113], K = [24, 52, 59];
@@ -252,7 +305,7 @@ window.addEventListener("DOMContentLoaded", function(){
         doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(K[0], K[1], K[2]);
         doc.text("Ouagadougou, le " + dCourte(pay.confirmed_at), 192, sy, { align: "right" });
         doc.setFont("helvetica", "bold"); doc.text("Pour Educ'Assure, la Directrice Générale", 192, sy + 6, { align: "right" });
-        if (cachet) doc.addImage(cachet, "PNG", 192 - 66, sy + 9, 66, 66 * 355 / 520, "cachet", "FAST");
+        if (cachet) { var cw = 66, ch = cw * cachet.h / cachet.w; if (ch > 46) { ch = 46; cw = ch * cachet.w / cachet.h; } doc.addImage(cachet.d, "PNG", 192 - cw, sy + 9, cw, ch, "cachet", "FAST"); }
         doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(G[0], G[1], G[2]);
         doc.text("Reçu établi électroniquement par Educ'Assure.", 18, 255);
       } else {
@@ -1012,7 +1065,7 @@ window.addEventListener("DOMContentLoaded", function(){
       if (r[0].error) throw r[0].error;
       var st = r[0].data, logs = r[1].data || [];
       var nErr = logs.filter(function(n){ return n.status !== "sent"; }).length;
-      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["relances","Relances"],["journal","E-mails envoyés"],["stockage","Stockage"]];
+      var TABS = [["montants","Montants"],["consignes","Consignes de paiement"],["contacts","E-mail et site"],["relances","Relances"],["cachet","Cachet des reçus"],["journal","E-mails envoyés"],["stockage","Stockage"]];
       function sec(id, html){ return '<div class="ad-set" data-set="'+id+'"'+(SET_TAB===id?'':' hidden')+'>'+html+'</div>'; }
       var shown = logs.slice(0, LOG_N);
       var journal = '<section class="p-card"><div class="ad-h2"><h3 class="ad-h">E-mails envoyés par le site</h3>' +
@@ -1043,14 +1096,14 @@ window.addEventListener("DOMContentLoaded", function(){
             '<div class="ad-fgrid"><label>Relancer après <small>jours sans avancée</small><input type="number" name="rel_j" min="2" max="60" value="'+(st.relance_jours || 7)+'" required></label>' +
             '<label>Nombre maximum de relances <small>par motif et par dossier</small><input type="number" name="rel_max" min="1" max="10" value="'+(st.relance_max || 3)+'" required></label></div>' +
             '<p class="p-muted" style="font-size:.85rem">Les relances envoyées apparaissent dans « E-mails envoyés » et dans l\'historique de chaque dossier.</p></section>') +
-          '<div class="ad-save"'+(SET_TAB==="journal"||SET_TAB==="stockage"?' hidden':'')+'><button class="btn btn-t" type="submit">Enregistrer les réglages</button></div>' +
-        '</form>' + sec("journal", journal) + sec("stockage", '<div id="stoBox"><div class="p-loading"><span class="spin big"></span>Calcul de l\'espace utilisé…</div></div>');
-      stockageView();
+          '<div class="ad-save"'+(SET_TAB==="journal"||SET_TAB==="stockage"||SET_TAB==="cachet"?' hidden':'')+'><button class="btn btn-t" type="submit">Enregistrer les réglages</button></div>' +
+        '</form>' + sec("cachet", '<div id="cachBox"><div class="p-loading"><span class="spin big"></span>Chargement…</div></div>') + sec("journal", journal) + sec("stockage", '<div id="stoBox"><div class="p-loading"><span class="spin big"></span>Calcul de l\'espace utilisé…</div></div>');
+      stockageView(); cachetView();
       body.querySelectorAll("[data-st]").forEach(function(b){ b.onclick = function(){
         SET_TAB = b.dataset.st;
         body.querySelectorAll("[data-st]").forEach(function(x){ x.classList.toggle("on", x === b); });
         body.querySelectorAll("[data-set]").forEach(function(x){ x.hidden = x.dataset.set !== SET_TAB; });
-        body.querySelector(".ad-save").hidden = SET_TAB === "journal" || SET_TAB === "stockage";
+        body.querySelector(".ad-save").hidden = SET_TAB === "journal" || SET_TAB === "stockage" || SET_TAB === "cachet";
       }; });
       var f = document.getElementById("fS");
       f.addEventListener("submit", function(e){
