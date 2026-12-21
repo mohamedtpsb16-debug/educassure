@@ -5,17 +5,17 @@
   // Optimisation des fichiers avant envoi : plus de dossiers tiennent dans l'espace de stockage
   function compressImage(f){
     return new Promise(function(res){
-      if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 300*1024) return res(f);
+      if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 200*1024) return res(f);
       var img = new Image(), url = URL.createObjectURL(f);
       img.onload = function(){
-        var k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        var k = Math.min(1, 1500 / Math.max(img.width, img.height));
         var c = document.createElement("canvas"); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
         var x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height);
         URL.revokeObjectURL(url);
         c.toBlob(function(bl){
           if (!bl || bl.size >= f.size) return res(f);
           res(new File([bl], f.name.replace(/\.(png|webp|jpe?g)$/i,"") + ".jpg", { type: "image/jpeg" }));
-        }, "image/jpeg", 0.75);
+        }, "image/jpeg", 0.72);
       };
       img.onerror = function(){ URL.revokeObjectURL(url); res(f); };
       img.src = url;
@@ -28,7 +28,7 @@
   // PDF scannés lourds : chaque page est ré-encodée en JPEG (≈ 150 ppp), puis le PDF est reconstruit.
   // On garde l'original si le gain est faible ou en cas de problème.
   function compressPdf(f, onStep){
-    if (!/\.pdf$/i.test(f.name) || f.size < 800*1024) return Promise.resolve(f);
+    if (!/\.pdf$/i.test(f.name) || f.size < 350*1024) return Promise.resolve(f);
     var CDN = "https://cdnjs.cloudflare.com/ajax/libs/";
     return Promise.all([
       loadJs(CDN + "pdf.js/3.11.174/pdf.min.js", function(){ return !!window.pdfjsLib; }),
@@ -52,7 +52,7 @@
             var w = v1.width, h = v1.height, o = w > h ? "l" : "p";
             if (!out) out = new window.jspdf.jsPDF({ unit: "pt", format: [w, h], orientation: o, compress: true });
             else out.addPage([w, h], o);
-            out.addImage(c.toDataURL("image/jpeg", 0.72), "JPEG", 0, 0, w, h);
+            out.addImage(c.toDataURL("image/jpeg", 0.7), "JPEG", 0, 0, w, h);
             c.width = c.height = 0;
             return page();
           });

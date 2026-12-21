@@ -328,15 +328,16 @@ window.addEventListener("DOMContentLoaded", function(){
     var box = document.getElementById("stoBox"); if (!box) return;
     var used = usedBytes(), pct = Math.min(100, Math.round(used / QUOTA * 100));
     var nDos = {}; S.docs.forEach(function(x){ if (!x.archived_at) nDos[x.dossier_id] = (nDos[x.dossier_id] || 0) + (x.size_bytes || 0); });
-    var avg = Object.keys(nDos).length ? used / Object.keys(nDos).length : 4 * 1048576;
+    // Moyenne réelle dès 10 dossiers ; avant, 2 Mo par dossier (≈ 8 pièces allégées), pour ne pas extrapoler des fichiers de test
+    var nbD = Object.keys(nDos).length, avg = nbD >= 10 ? used / nbD : 2 * 1048576;
     var place = Math.max(0, Math.floor((QUOTA * 0.95 - used) / Math.max(avg, 1048576)));
     var lastStep = S.steps.length ? S.steps[S.steps.length - 1].id : null;
     var clos = S.dossiers.filter(function(d){ return d.step_id === lastStep && nDos[d.id]; });
     var closBytes = clos.reduce(function(a, d){ return a + nDos[d.id]; }, 0);
     box.innerHTML = (notice || "") + '<section class="p-card"><h3 class="ad-h">Espace de stockage des documents</h3>' +
       '<div class="ad-gauge'+(pct >= 85 ? ' r' : pct >= 70 ? ' o' : '')+'"><i style="width:'+Math.max(pct, 1)+'%"></i></div>' +
-      '<p class="ad-gtxt"><b>'+mo(used)+'</b> utilisés sur 1 024 Mo ('+pct+' %) · '+Object.keys(nDos).length+' dossier(s) avec documents · environ <b>'+place+'</b> dossier(s) de plus possibles</p>' +
-      '<p class="p-muted" style="font-size:.85rem">Les photos et les PDF lourds sont allégés automatiquement à l\'envoi. Quand la jauge approche 70 %, archivez les dossiers clôturés.</p></section>' +
+      '<p class="ad-gtxt"><b>'+mo(used)+'</b> utilisés sur 1 024 Mo ('+pct+' %) · '+Object.keys(nDos).length+' dossier(s) avec documents · place pour environ <b>'+place+'</b> dossier(s) en cours de plus</p>' +
+      '<p class="p-muted" style="font-size:.85rem">Estimation sur la base de '+(avg / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 1 })+' Mo par dossier'+(nbD >= 10 ? ' (moyenne de vos dossiers)' : ' (valeur type, remplacée par votre moyenne réelle dès 10 dossiers)')+'. Seuls les dossiers en cours comptent : en archivant les dossiers clôturés, l\'espace se libère et sert pour de nouveaux dossiers, sans limite dans le temps. Les photos et les PDF lourds sont allégés automatiquement à l\'envoi.</p></section>' +
       '<section class="p-card"><h3 class="ad-h">Archiver les dossiers clôturés</h3>' +
       (clos.length ?
         '<p>'+clos.length+' dossier(s) clôturé(s) occupent <b>'+mo(closBytes)+'</b>.</p>' +
@@ -1121,22 +1122,44 @@ window.addEventListener("DOMContentLoaded", function(){
   /* ---------- Équipe ---------- */
   function teamView(){
     var body = document.getElementById("aBody");
-    body.innerHTML = '<div class="p-card p-narrow" style="margin:0"><span class="eyebrow">Équipe</span><h2 style="margin:6px 0 8px">Donner l\'accès à l\'espace agence</h2>' +
-      '<p class="p-muted" style="margin-bottom:16px">La personne crée d\'abord un compte normal sur « Mon espace », puis vous saisissez son e-mail ici.</p><div id="tMsg"></div>' +
+    body.innerHTML = '<div class="ad-team">' +
+      '<section class="p-card" style="margin:0"><span class="eyebrow">Équipe</span><h2 style="margin:6px 0 4px">Membres de l\'équipe</h2><p class="p-muted" style="margin-bottom:14px">Les personnes qui ont accès à l\'espace agence.</p><div id="tList"><div class="p-loading"><span class="spin"></span>Chargement…</div></div></section>' +
+      '<section class="p-card" style="margin:0"><h3 class="ad-h">Ajouter un membre</h3>' +
+      '<p class="p-muted" style="margin-bottom:14px">La personne crée d\'abord un compte normal sur « Mon espace », puis vous saisissez son e-mail ici.</p><div id="tMsg"></div>' +
       '<form id="fT" class="p-form"><label>E-mail du membre de l\'équipe<input type="email" name="email" required></label>' +
-      '<div class="a-2"><button class="btn btn-t" type="submit" name="add">Donner l\'accès</button><button class="btn btn-line" type="button" id="rmA">Retirer l\'accès</button></div></form></div>';
+      '<button class="btn btn-t" type="submit">Donner l\'accès</button></form></section></div>';
     var f = document.getElementById("fT");
-    function go(make){
-      var em = f.email.value.trim(); if (!em) return;
-      sb.rpc("set_role_agence", { target_email: em, make_agence: make }).then(function(r){
-        var m = document.getElementById("tMsg");
-        if (r.error) m.innerHTML = alertBox("err", errFr(r.error));
-        else if (r.data !== "OK") m.innerHTML = alertBox("err", "Aucun compte trouvé avec cet e-mail. La personne doit d'abord créer son compte.");
-        else m.innerHTML = alertBox("ok", make ? "Accès agence donné à " + esc(em) + "." : "Accès agence retiré à " + esc(em) + ".");
+    function msg(type, t){ document.getElementById("tMsg").innerHTML = alertBox(type, t); }
+    function liste(){
+      sb.from("profiles").select("id,full_name,email,phone,created_at").eq("role", "agence").order("full_name").then(function(r){
+        var box = document.getElementById("tList"); if (!box) return;
+        if (r.error) { box.innerHTML = alertBox("err", errFr(r.error)); return; }
+        S.agents = (r.data || []).map(function(a){ return { id: a.id, full_name: a.full_name, email: a.email }; });
+        var ouverts = S.dossiers.filter(function(d){ return d.step_id !== (S.steps.length ? S.steps[S.steps.length - 1].id : null); });
+        box.innerHTML = '<ul class="ad-mem">' + (r.data || []).map(function(a){
+          var n = ouverts.filter(function(d){ return d.agent_id === a.id; }).length, moi = a.id === S.me;
+          return '<li><span class="ad-av">'+esc(((a.full_name || a.email || "?").trim()[0] || "?").toUpperCase())+'</span><div><b>'+esc(a.full_name || "Sans nom")+(moi ? ' <span class="p-badge ok">Vous</span>' : '')+'</b><small>'+esc(a.email || "")+(a.phone ? ' · '+esc(a.phone) : '')+'</small><small>'+n+' dossier(s) en charge</small></div>' +
+            (moi ? '' : '<button class="btn btn-line sm" data-rm="'+esc(a.email || "")+'" data-nom="'+esc(a.full_name || a.email || "")+'">Retirer l\'accès</button>') + '</li>';
+        }).join("") + '</ul>';
+        box.querySelectorAll("[data-rm]").forEach(function(b){ b.onclick = function(){
+          ASK({ titre: "Retirer l'accès de " + b.dataset.nom + " ?", texte: "Cette personne ne pourra plus ouvrir l'espace agence. Son compte reste actif comme compte client. Les dossiers qu'elle avait en charge restent visibles par l'équipe.", ok: "Retirer l'accès", danger: true }).then(function(x){
+            if (!x.ok) return;
+            sb.rpc("set_role_agence", { target_email: b.dataset.rm, make_agence: false }).then(function(r2){
+              if (r2.error) msg("err", errFr(r2.error)); else { msg("ok", "Accès retiré à " + esc(b.dataset.nom) + "."); liste(); }
+            });
+          });
+        }; });
       });
     }
-    f.addEventListener("submit", function(e){ e.preventDefault(); go(true); });
-    document.getElementById("rmA").onclick = function(){ go(false); };
+    f.addEventListener("submit", function(e){
+      e.preventDefault(); var em = f.email.value.trim(); if (!em) return;
+      sb.rpc("set_role_agence", { target_email: em, make_agence: true }).then(function(r){
+        if (r.error) msg("err", errFr(r.error));
+        else if (r.data !== "OK") msg("err", "Aucun compte trouvé avec cet e-mail. La personne doit d'abord créer son compte sur « Mon espace ».");
+        else { msg("ok", "Accès agence donné à " + esc(em) + "."); f.reset(); liste(); }
+      });
+    });
+    liste();
   }
 
   /* ---------- Démarrage ---------- */
