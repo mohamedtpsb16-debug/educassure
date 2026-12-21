@@ -292,7 +292,7 @@ window.addEventListener("DOMContentLoaded", function(){
     }).join("");
     return '<section class="cs-card"><div class="cs-h"><h2>Avancement du dossier</h2><span>'+(EN ? 'Step <b>'+pos+'</b> of '+steps.length : 'Étape <b>'+pos+'</b> sur '+steps.length)+'</span></div>' +
       segs +
-      '<p class="cs-now"><b>'+esc(cur.label)+'</b>'+(next ? ' <span>· ensuite : '+esc(next.label)+'</span>' : '')+'</p>' +
+      '<p class="cs-now"><b>'+esc(cur.label)+'</b>'+(next ? ' <span>· ensuite : <span>'+esc(next.label)+'</span></span>' : '')+'</p>' +
       '<details class="cs-more"><summary>Voir toutes les étapes</summary><ol class="p-steps">'+list+'</ol></details></section>';
   }
 
@@ -319,7 +319,7 @@ window.addEventListener("DOMContentLoaded", function(){
   }
   function msgLi(e){
     var s = state.steps.filter(function(x){ return x.id === e.step_id; })[0];
-    return '<li><span class="hd"></span><div><b>'+esc(s ? s.label : "Mise à jour")+'</b> <small>· '+fdate(e.created_at)+'</small>'+(e.message?'<p>'+esc(e.message)+'</p>':'')+'</div></li>';
+    return '<li><span class="hd"></span><div><b>'+esc(s ? s.label : "Mise à jour")+'</b> <small>· '+fdate(e.created_at)+'</small>'+(e.message?'<p data-mt>'+esc(e.message)+'</p>':'')+'</div></li>';
   }
   function vMsg(){
     return '<h1 class="cs-title">Messages de l\'agence</h1><p class="p-muted cs-sub">Chaque message vous est aussi envoyé par e-mail. Pensez à vérifier vos courriers indésirables (spams).</p>' +
@@ -347,7 +347,7 @@ window.addEventListener("DOMContentLoaded", function(){
     var submitBox = d.submitted_at
       ? '<div class="p-submitted">'+svg("check",18)+'<span>Dossier soumis le <b>'+fdate(d.submitted_at)+'</b>. Vous pouvez encore ajouter ou remplacer des documents si l\'agence vous le demande.</span></div>'
       : '<div class="p-submit"><div><b>Quand tout est prêt, soumettez votre dossier.</b><p>Vous recevrez ensuite les consignes de paiement des '+feeName+' (<b>'+fee+'</b>). L\'étude de votre dossier commence dès réception du paiement.</p></div>' +
-        (ds.missing.length ? '<p class="p-missing">'+svg("info",16)+'<span>Documents obligatoires manquants : <b>'+ds.missing.map(esc).join(", ")+'</b></span></p>' : '') +
+        (ds.missing.length ? '<p class="p-missing">'+svg("info",16)+'<span>Documents obligatoires manquants : <b>'+ds.missing.map(function(m){ return '<span>'+esc(m)+'</span>'; }).join(", ")+'</b></span></p>' : '') +
         (!pc.done ? '<p class="p-missing">'+svg("info",16)+'<span>Votre profil est complété à '+pc.pct+' %. <button class="p-link" data-go="profil">Le compléter</button></span></p>' : '') +
         '<button class="btn btn-o" id="btnSubmit"'+(ds.missing.length || !pc.done ? ' disabled' : '')+'>Soumettre mon dossier</button></div>';
     var opt = ds.types.filter(function(t){ return !ds.info[t].req; });
@@ -355,10 +355,10 @@ window.addEventListener("DOMContentLoaded", function(){
     function agRow(x){
       var neuf = !x.vu_at, recu = !!x.paiement_id || x.doc_type === "Reçu de paiement";
       var info = agDate(x) + (recu && x.message ? ' · <span class="nw">' + esc(String(x.message).replace(/^Reçu n° ([^ :]+).*$/, "n° $1")) + '</span>' : '');
-      return '<div class="cs-agw'+(neuf ? ' new' : '')+'"><div class="cs-agr"><span class="cs-agi">'+svg(recu ? "gift" : "doc",16)+'</span><div class="cs-agt"><b>'+esc(x.doc_type)+'</b>' +
+      return '<div class="cs-agw'+(neuf ? ' new' : '')+'"><div class="cs-agr"><span class="cs-agi">'+svg(recu ? "gift" : "doc",16)+'</span><div class="cs-agt"><b data-mt>'+esc(x.doc_type)+'</b>' +
         '<small>'+(neuf ? '<span class="p-badge redo">Nouveau</span> ' : '')+info+'</small></div>' +
         (x.archived_at ? '<span class="p-badge none">Archivé</span>' : '<button class="'+(neuf ? 'btn btn-o sm' : 'cs-agdl')+'" data-view="'+esc(x.file_path)+'" aria-label="Télécharger '+esc(x.doc_type)+'">'+svg("arrow",14)+(neuf ? '<span>Télécharger</span>' : '')+'</button>') + '</div>' +
-        (!recu && x.message ? '<p class="cs-agmsg">'+esc(x.message)+'</p>' : '') + '</div>';
+        (!recu && x.message ? '<p class="cs-agmsg" data-mt>'+esc(x.message)+'</p>' : '') + '</div>';
     }
     var agSec = ag.length ? '<section class="cs-card cs-list cs-ag"><h3 class="cs-lh">'+svg("mail",16)+' Documents de l\'agence <span class="cs-agn">'+ag.length+'</span></h3>' +
       ag.slice(0, 3).map(agRow).join("") +
@@ -404,18 +404,18 @@ window.addEventListener("DOMContentLoaded", function(){
     if (!state.pays.length) out += '<section class="cs-card"><p class="p-muted">Aucun paiement pour l\'instant. Après la soumission de votre dossier, la demande de paiement apparaît ici et vous est envoyée par e-mail.</p></section>';
     pend.forEach(function(p){
       var m = I.methods[PAYM] || I.methods[0], k = payKind(m ? m.t : "");
-      out += '<section class="cs-card cs-due"><div class="cs-h"><div><small class="p-muted">À régler</small><h2>'+esc(p.libelle)+'</h2></div><span class="p-badge wait">En attente</span></div><p class="cs-amt">'+fcfa(p.montant)+'</p></section>' +
+      out += '<section class="cs-card cs-due"><div class="cs-h"><div><small class="p-muted">À régler</small><h2 data-mt>'+esc(p.libelle)+'</h2></div><span class="p-badge wait">En attente</span></div><p class="cs-amt">'+fcfa(p.montant)+'</p></section>' +
         (I.methods.length ? '<h3 class="cs-step">1. Choisissez comment payer</h3><div class="cs-methods" role="group" aria-label="Moyen de paiement">' +
-          I.methods.map(function(x, i){ return '<button data-paym="'+i+'" class="'+(i===PAYM?"on":"")+'">'+esc(x.t)+'</button>'; }).join("") + '</div>' +
-          '<section class="cs-card cs-how">'+(m && m.b ? '<p class="cs-pre">'+esc(m.b)+'</p>' : '')+'<div class="cs-motif"><span>Motif à indiquer</span><b>'+esc(d.numero)+'</b></div>'+(I.foot ? '<p class="p-muted cs-small cs-pre">'+esc(I.foot)+'</p>' : '')+'</section>'
-          : '<section class="cs-card cs-how">'+(state.settings.paiement_instructions ? '<p class="cs-pre">'+esc(state.settings.paiement_instructions)+'</p>' : '<p>Les consignes de paiement vous ont été envoyées par e-mail.</p>')+'<div class="cs-motif"><span>Motif à indiquer</span><b>'+esc(d.numero)+'</b></div></section>') +
+          I.methods.map(function(x, i){ return '<button data-paym="'+i+'" class="'+(i===PAYM?"on":"")+'" data-mt>'+esc(x.t)+'</button>'; }).join("") + '</div>' +
+          '<section class="cs-card cs-how" data-mt>'+(m && m.b ? '<p class="cs-pre">'+esc(m.b)+'</p>' : '')+'<div class="cs-motif"><span>Motif à indiquer</span><b>'+esc(d.numero)+'</b></div>'+(I.foot ? '<p class="p-muted cs-small cs-pre">'+esc(I.foot)+'</p>' : '')+'</section>'
+          : '<section class="cs-card cs-how" data-mt>'+(state.settings.paiement_instructions ? '<p class="cs-pre">'+esc(state.settings.paiement_instructions)+'</p>' : '<p>Les consignes de paiement vous ont été envoyées par e-mail.</p>')+'<div class="cs-motif"><span>Motif à indiquer</span><b>'+esc(d.numero)+'</b></div></section>') +
         '<h3 class="cs-step">2. Confirmez votre paiement</h3>' +
         '<section class="cs-card"><form class="p-form fPay" data-id="'+p.id+'"><label>'+k[0]+'<small>'+k[1]+'</small><input name="ref" required minlength="3" autocomplete="off" placeholder="'+k[2]+'"></label><button class="btn btn-o" type="submit">J\'ai payé, envoyer à l\'agence</button></form><div class="payMsg"></div><p class="p-muted cs-small">L\'agence vérifie la réception puis confirme. Vous recevez un e-mail.</p></section>';
     });
     if (other.length) out += '<h3 class="cs-step">Historique des paiements</h3><section class="cs-card cs-list">' + other.map(function(p){
       var st = p.status === "declare" ? ["wait","En vérification","Référence : "+esc(p.ref)] : ["ok","Payé","Confirmé le "+fdate(p.confirmed_at)];
       var rc = (state.agDocs || []).filter(function(x){ return x.paiement_id === p.id; })[0];
-      return '<div class="cs-doc"><div class="cs-doc-h"><div><b>'+esc(p.libelle)+'</b><span class="p-badge '+st[0]+'">'+st[1]+'</span></div><b class="cs-sum">'+fcfa(p.montant)+'</b></div><small class="p-muted">'+st[2]+'</small>' +
+      return '<div class="cs-doc"><div class="cs-doc-h"><div><b data-mt>'+esc(p.libelle)+'</b><span class="p-badge '+st[0]+'">'+st[1]+'</span></div><b class="cs-sum">'+fcfa(p.montant)+'</b></div><small class="p-muted">'+st[2]+'</small>' +
         (rc && !rc.archived_at ? '<button class="p-link cs-rc" data-view="'+esc(rc.file_path)+'">'+svg("doc",15)+'Télécharger le reçu'+(p.recu_numero ? ' n° '+esc(p.recu_numero) : '')+'</button>' : '') + '</div>';
     }).join("") + '</section>';
     return out;

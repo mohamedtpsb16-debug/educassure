@@ -56,6 +56,7 @@ window.EA_CONFIG = {
      Les documents obligatoires doivent être déposés avant de pouvoir soumettre le dossier. */
   documentsObligatoires: [
     "Passeport",
+    "CNIB (carte nationale d'identité)",
     "Acte de naissance",
     "Photo d'identité",
     "Diplômes et attestations",
@@ -73,6 +74,7 @@ window.EA_CONFIG = {
   // Assistance visa (visiteur, affaires…) : documents demandés
   documentsVisaObligatoires: [
     "Passeport",
+    "CNIB (carte nationale d'identité)",
     "Photo d'identité"
   ],
   documentsVisaFacultatifs: [

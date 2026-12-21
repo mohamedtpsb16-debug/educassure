@@ -207,40 +207,61 @@ window.addEventListener("DOMContentLoaded", function(){
       img.onerror = function(){ res(null); }; img.src = "logo.png";
     });
   }
-  // Établit le reçu PDF d'un paiement confirmé et le dépose dans l'espace de l'étudiant
+  // Image du site en data URL (papier à en-tête, cachet) ; null si indisponible
+  function fileData(src){
+    return fetch(src).then(function(r){ if (!r.ok) throw new Error(src); return r.blob(); }).then(function(b){
+      return new Promise(function(res){ var f = new FileReader(); f.onload = function(){ res(f.result); }; f.onerror = function(){ res(null); }; f.readAsDataURL(b); });
+    }).catch(function(){ return null; });
+  }
+  // Établit le reçu PDF d'un paiement confirmé (papier à en-tête, cachet et signature) et le dépose dans l'espace de l'étudiant
   function recu(pay, d){
     var p = d.profiles || {}, num;
     return sb.rpc("attribuer_recu", { p_id: pay.id }).then(function(r){
       if (r.error) throw r.error; num = r.data;
-      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), logoData()]);
+      return Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", function(){ return window.jspdf && window.jspdf.jsPDF; }), fileData("entete-a4.jpg"), fileData("cachet-signature.png"), logoData()]);
     }).then(function(x){
-      var logo = x[1], doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" }), T = [12, 124, 144], O = [238, 132, 52], G = [90, 108, 113], K = [24, 52, 59];
+      var fond = x[1], cachet = x[2], logo = x[3];
+      var doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true }), T = [12, 124, 144], O = [238, 132, 52], G = [90, 108, 113], K = [24, 52, 59];
       doc.setProperties({ title: "Reçu " + num + " - Educ'Assure" });
-      if (logo) { var lh = 18, lw = lh * logo.w / logo.h; doc.addImage(logo.d, "JPEG", 18, 16, lw, lh); }
-      doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(K[0], K[1], K[2]); doc.text("REÇU DE PAIEMENT", 192, 24, { align: "right" });
-      doc.setFontSize(11); doc.setTextColor(O[0], O[1], O[2]); doc.text("N° " + num, 192, 31, { align: "right" });
-      doc.setFont("helvetica", "normal"); doc.setTextColor(G[0], G[1], G[2]); doc.text("Date : " + dCourte(pay.confirmed_at), 192, 37, { align: "right" });
-      doc.setDrawColor(T[0], T[1], T[2]); doc.setLineWidth(0.8); doc.line(18, 44, 192, 44);
-      var y = 56;
+      var y0 = 0;
+      if (fond) { doc.addImage(fond, "JPEG", 0, 0, 210, 297, "fond", "FAST"); y0 = 26; }
+      else if (logo) { var lh = 18, lw = lh * logo.w / logo.h; doc.addImage(logo.d, "JPEG", 18, 16, lw, lh); }
+      doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(K[0], K[1], K[2]);
+      if (fond) doc.text("REÇU DE PAIEMENT", 18, 24 + y0); else doc.text("REÇU DE PAIEMENT", 192, 24, { align: "right" });
+      doc.setFontSize(11); doc.setTextColor(O[0], O[1], O[2]); doc.text("N° " + num, 192, (fond ? 18 : 31) + y0, { align: "right" });
+      doc.setFont("helvetica", "normal"); doc.setTextColor(G[0], G[1], G[2]); doc.text("Date : " + dCourte(pay.confirmed_at), 192, (fond ? 24 : 37) + y0, { align: "right" });
+      doc.setDrawColor(T[0], T[1], T[2]); doc.setLineWidth(0.8); doc.line(18, (fond ? 30 : 44) + y0, 192, (fond ? 30 : 44) + y0);
+      var y = (fond ? 41 : 56) + y0;
       function ligne(l, v){ doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(G[0], G[1], G[2]); doc.text(l, 18, y); doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(K[0], K[1], K[2]); doc.text(String(v || "-"), 70, y); y += 8; }
       ligne("Reçu de", p.full_name); ligne("N° de dossier", d.numero); if (p.phone) ligne("Téléphone", p.phone);
       y += 4;
       doc.setFillColor(238, 247, 248); doc.rect(18, y, 174, 10, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(T[0], T[1], T[2]);
       doc.text("Objet du paiement", 22, y + 6.5); doc.text("Montant", 188, y + 6.5, { align: "right" }); y += 10;
       doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.setTextColor(K[0], K[1], K[2]);
-      var lib = doc.splitTextToSize(pay.libelle || "", 120); doc.text(lib, 22, y + 8); doc.setFont("helvetica", "bold"); doc.text(montant(pay.montant), 188, y + 8, { align: "right" });
+      var lib = doc.splitTextToSize(pay.libelle || "", 120).slice(0, 6); doc.text(lib, 22, y + 8); doc.setFont("helvetica", "bold"); doc.text(montant(pay.montant), 188, y + 8, { align: "right" });
       y += 6 + lib.length * 5.5 + 4; doc.setDrawColor(227, 236, 237); doc.setLineWidth(0.3); doc.line(18, y, 192, y); y += 8;
       doc.setFontSize(12); doc.text("Total payé", 22, y); doc.setTextColor(O[0], O[1], O[2]); doc.text(montant(pay.montant), 188, y, { align: "right" }); y += 12;
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(K[0], K[1], K[2]);
       var lettres = doc.splitTextToSize("Arrêté le présent reçu à la somme de " + enLettres(pay.montant || 0) + " francs CFA.", 174); doc.text(lettres, 18, y); y += lettres.length * 5 + 6;
       doc.setTextColor(G[0], G[1], G[2]);
-      doc.text("Référence du paiement : " + (pay.ref || "paiement à l'agence"), 18, y); y += 6;
+      var refl = doc.splitTextToSize("Référence du paiement : " + (pay.ref || "paiement à l'agence"), 174).slice(0, 2); doc.text(refl, 18, y); y += refl.length * 5 + 1;
       doc.text("Paiement confirmé le " + dCourte(pay.confirmed_at) + " par Educ'Assure.", 18, y);
-      doc.setDrawColor(T[0], T[1], T[2]); doc.setLineWidth(0.4); doc.line(18, 268, 192, 268);
-      doc.setFontSize(8.5); doc.setTextColor(G[0], G[1], G[2]);
-      doc.text("Educ'Assure - Centre de formation et d'orientation · Kalgondé, Ouagadougou (derrière la Brigade des Sapeurs-pompiers)", 105, 274, { align: "center" });
-      doc.text("WhatsApp +226 51 63 44 44 · Appels 54 44 00 44 · 68 53 53 94 · assureeduc@gmail.com", 105, 279, { align: "center" });
-      doc.text("Reçu établi électroniquement par Educ'Assure.", 105, 284, { align: "center" });
+      if (fond) {
+        // Cachet et signature de la Direction, en bas à droite (au-dessus du pied de page du papier à en-tête)
+        var sy = Math.min(Math.max(y + 14, 178), 206);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(K[0], K[1], K[2]);
+        doc.text("Ouagadougou, le " + dCourte(pay.confirmed_at), 192, sy, { align: "right" });
+        doc.setFont("helvetica", "bold"); doc.text("Pour Educ'Assure, la Directrice Générale", 192, sy + 6, { align: "right" });
+        if (cachet) doc.addImage(cachet, "PNG", 192 - 66, sy + 9, 66, 66 * 355 / 520, "cachet", "FAST");
+        doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(G[0], G[1], G[2]);
+        doc.text("Reçu établi électroniquement par Educ'Assure.", 18, 255);
+      } else {
+        doc.setDrawColor(T[0], T[1], T[2]); doc.setLineWidth(0.4); doc.line(18, 268, 192, 268);
+        doc.setFontSize(8.5); doc.setTextColor(G[0], G[1], G[2]);
+        doc.text("Educ'Assure - Centre de formation et d'orientation · Kalgondé, Ouagadougou", 105, 274, { align: "center" });
+        doc.text("WhatsApp +226 51 63 44 44 · Appels 54 44 00 44 · 68 53 53 94 · assureeduc@gmail.com", 105, 279, { align: "center" });
+        doc.text("Reçu établi électroniquement par Educ'Assure.", 105, 284, { align: "center" });
+      }
       var blob = doc.output("blob");
       return envoyerDoc(d, "Reçu de paiement", new Blob([blob], { type: "application/pdf" }), "Recu-" + num + ".pdf", "Reçu n° " + num + " : " + (pay.libelle || "") + " (" + montant(pay.montant) + ")", pay.id).then(function(){ return num; });
     });
